@@ -7,12 +7,13 @@ import json, sys, html, datetime, re
 PROBE = re.compile(r"\.(php|asp|aspx|env|git|sql|bak|xml|txt)$|^/(wp-|wordpress|cgi-bin|vendor|\.|admin|phpmyadmin|xmlrpc)", re.I)
 
 OUT = sys.argv[1]
-combined = json.load(open(sys.argv[2], encoding="utf-8"))
+# 스캐너가 보낸 깨진 주소가 goaccess JSON 에 UTF-8 이 아닌 바이트로 들어오기도 한다. 그 글자만 대체하고 읽는다.
+combined = json.load(open(sys.argv[2], encoding="utf-8", errors="replace"))
 sites = {}
 for arg in sys.argv[3:]:
     domain, path = arg.split("=", 1)
     try:
-        sites[domain] = json.load(open(path, encoding="utf-8"))
+        sites[domain] = json.load(open(path, encoding="utf-8", errors="replace"))
     except Exception:
         sites[domain] = None
 
@@ -267,13 +268,13 @@ doc = f"""<!doctype html>
 /* onepaperhoon 종이 한 장 디자인 시스템과 같은 토큰 (src/styles/global.css) */
 @font-face{{font-family:Pretendard;font-weight:500;font-display:swap;src:url(fonts/Pretendard-Medium.otf) format("opentype")}}
 @font-face{{font-family:Pretendard;font-weight:800;font-display:swap;src:url(fonts/Pretendard-ExtraBold.otf) format("opentype")}}
-:root{{--cream:#f8f4ec;--cream-2:#efe9dc;--ink:#1b1a2e;--ink-2:#26243f;--muted:#6d6a80;--line:rgba(27,26,46,.12);--accent:#ff5a36;--lilac:#c9c4ff;--sky-top:#3647c9;--sky-mid:#8f8cf0;--green:#6df0a8;
+:root{{/* 60·30·10 팔레트: Cappuccino Foam(바탕·종이) · Petrol Velvet(글자·막대·어두운 카드) · Flame Orange #FF5A1F(경고·강조만) */--cream:#EDE3D6;--cream-2:#E2D6C5;--paper:#F6F0E7;--ink:#24474F;--ink-2:#1B3940;--muted:#5F7479;--line:rgba(36,71,79,.14);--accent:#FF5A1F;--lilac:rgba(237,227,214,.72);--sky-top:#24474F;--sky-mid:#EDE3D6;--green:#FF5A1F;
 --sans:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;--display:"Unbounded",var(--sans);--mono:"JetBrains Mono",ui-monospace,Consolas,monospace;--gutter:clamp(20px,5vw,72px);--radius:28px;--ease:cubic-bezier(.22,1,.36,1)}}
 *,*::before,*::after{{box-sizing:border-box}}html{{-webkit-text-size-adjust:100%}}
 body{{margin:0;background:var(--cream);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.65;word-break:keep-all;-webkit-font-smoothing:antialiased}}
 a{{color:inherit}}h1,h2,h3,p{{margin:0}}::selection{{background:var(--accent);color:#fff}}
 .shell{{width:min(1200px,100% - var(--gutter)*2);margin-inline:auto}}
-.site-header{{position:sticky;top:0;z-index:20;background:rgba(248,244,236,.86);backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4)}}
+.site-header{{position:sticky;top:0;z-index:20;background:rgba(237,227,214,.88);backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4)}}
 .site-header__inner{{display:flex;align-items:center;justify-content:space-between;height:84px}}
 .brand{{display:inline-flex;align-items:center;gap:10px;font-family:var(--display);font-size:.95rem;font-weight:800;letter-spacing:-.04em;text-decoration:none}}
 .brand__sheet{{width:17px;height:23px;border-radius:2px;background:currentColor;clip-path:polygon(0 0,62% 0,100% 28%,100% 100%,0 100%)}}
@@ -286,22 +287,22 @@ a{{color:inherit}}h1,h2,h3,p{{margin:0}}::selection{{background:var(--accent);co
 .section__head{{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 20px;margin-bottom:clamp(18px,2.6vw,30px)}}
 .section__head h2{{font-size:clamp(1.5rem,3vw,2.3rem);font-weight:800;letter-spacing:-.04em;line-height:1.15}}.section__head p{{color:var(--muted);font-size:.95rem}}
 .stats{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:clamp(34px,5vw,60px)}}
-.stat{{padding:6px clamp(14px,3vw,40px);text-align:center}}.stat+.stat{{border-left:1.5px solid rgba(124,108,240,.4)}}
+.stat{{padding:6px clamp(14px,3vw,40px);text-align:center}}.stat+.stat{{border-left:1.5px solid rgba(36,71,79,.22)}}
 .stat__value{{display:block;font-family:var(--display);font-size:clamp(2.4rem,5.4vw,4.2rem);font-weight:800;letter-spacing:-.06em;line-height:1}}
 .stat__label{{display:block;margin-top:14px;font-size:1rem;font-weight:500}}.stat__sub{{display:block;margin-top:4px;color:var(--muted);font-size:.86rem}}
-.cell{{position:relative;padding:clamp(26px,3vw,36px);border-radius:var(--radius);background:var(--ink);color:#fff;overflow:hidden}}
+.cell{{position:relative;padding:clamp(26px,3vw,36px);border-radius:var(--radius);background:var(--ink);color:var(--cream);overflow:hidden}}
 .cell__label{{color:var(--lilac);font-size:.78rem;font-weight:800;letter-spacing:.2em;text-transform:uppercase}}
 .cell__title{{margin-top:12px;font-size:clamp(1.3rem,2.2vw,1.8rem);font-weight:400;letter-spacing:-.035em;line-height:1.26}}.cell__title strong{{font-weight:800}}
-.chart{{display:block;width:100%;height:auto;margin-top:22px}}.chart rect{{fill:var(--sky-mid);opacity:.9}}.chart rect.is-today{{fill:var(--green)}}.chart__val{{font-size:12px;fill:rgba(255,255,255,.8);font-family:var(--mono)}}.chart__day{{font-size:12px;fill:rgba(255,255,255,.5);font-family:var(--mono)}}.chart line{{stroke:rgba(255,255,255,.14)}}
+.chart{{display:block;width:100%;height:auto;margin-top:22px}}.chart rect{{fill:var(--sky-mid);opacity:.85}}.chart rect.is-today{{fill:var(--green)}}.chart__val{{font-size:12px;fill:rgba(255,255,255,.8);font-family:var(--mono)}}.chart__day{{font-size:12px;fill:rgba(255,255,255,.5);font-family:var(--mono)}}.chart line{{stroke:rgba(255,255,255,.14)}}
 .facts{{width:100%;border-collapse:collapse;border-top:1.5px solid var(--ink)}}
 .facts th,.facts td{{padding:16px 10px 16px 0;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}}
 .facts th:first-child,.facts td:first-child{{text-align:left}}.facts thead th{{padding-top:18px;color:var(--muted);font-size:.78rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase}}
 .facts tbody th{{font-weight:800;font-size:1.05rem}}.facts tbody th a{{text-decoration:none}}.facts td b{{font-family:var(--display);font-size:1.15rem;letter-spacing:-.04em}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}}
-.paper{{position:relative;padding:clamp(22px,2.6vw,32px);border-radius:6px;background:#fff;box-shadow:0 1px 0 var(--line),0 24px 50px -36px rgba(27,26,46,.45)}}
-.paper::before{{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.6),transparent 40%)}}
+.paper{{position:relative;padding:clamp(22px,2.6vw,32px);border-radius:6px;background:var(--paper);box-shadow:0 1px 0 var(--line),0 24px 50px -36px rgba(36,71,79,.45)}}
+.paper::before{{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.35),transparent 40%)}}
 .paper__label{{display:flex;align-items:center;gap:.6em;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:.74rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase}}
-.paper__label::before{{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}}.paper__label small{{margin-left:auto;color:var(--muted);font-weight:600;letter-spacing:0;text-transform:none;font-size:.78rem}}
+.paper__label::before{{content:"";width:7px;height:7px;border-radius:50%;background:var(--ink)}}.paper__label small{{margin-left:auto;color:var(--muted);font-weight:600;letter-spacing:0;text-transform:none;font-size:.78rem}}
 .paper__title{{margin-top:16px;font-size:1.25rem;font-weight:800;letter-spacing:-.04em}}
 .bars{{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:9px}}.bars li{{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 68px;align-items:center;gap:10px;font-size:.92rem}}
 .bars__label{{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--mono);font-size:.84rem}}.bars__track{{height:8px;border-radius:4px;background:var(--cream-2);overflow:hidden}}.bars__track i{{display:block;height:100%;background:var(--ink);border-radius:4px}}
@@ -310,14 +311,14 @@ a{{color:inherit}}h1,h2,h3,p{{margin:0}}::selection{{background:var(--accent);co
 .foot{{padding:clamp(40px,6vw,80px) 0;color:var(--muted);font-size:.88rem}}.foot a{{text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:4px}}
 @media(max-width:860px){{.stats{{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:28px}}.stat:nth-child(3){{border-left:0}}.facts thead{{display:none}}.facts td b{{font-size:1rem}}}}
 @media(max-width:560px){{.site-nav a:nth-child(n+3){{display:none}}}}
-:root{{--ok:#17945a;--warn:#e39b00;--down:var(--accent)}}
+:root{{--ok:var(--ink);--warn:#F39A6E;--down:var(--accent)}}
 .alerts{{margin:28px 0 0;padding:0;list-style:none;display:grid;gap:8px;max-width:820px}}
-.alerts li{{display:grid;grid-template-columns:10px minmax(7em,max-content) minmax(0,1fr);align-items:baseline;gap:12px;padding:12px 16px;border-radius:14px;background:#fff;box-shadow:0 1px 0 var(--line)}}
+.alerts li{{display:grid;grid-template-columns:10px minmax(7em,max-content) minmax(0,1fr);align-items:baseline;gap:12px;padding:12px 16px;border-radius:14px;background:var(--paper);box-shadow:0 1px 0 var(--line)}}
 .alerts li::before{{content:"";width:10px;height:10px;border-radius:50%;background:var(--warn);transform:translateY(1px)}}.alerts li.is-down::before{{background:var(--down)}}.alerts li.is-ok::before{{background:var(--ok)}}
 .alerts li b{{font-weight:800}}.alerts li span{{color:var(--muted)}}.alerts--plain{{margin-top:10px}}.alerts--plain li{{grid-template-columns:10px minmax(0,1fr);background:var(--cream);box-shadow:none}}.alerts--plain li span{{display:block;font-size:.88rem}}.alerts--plain li b+span{{grid-column:2}}
 .grid--svc{{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}}
 .svc .paper__label::before{{background:var(--ok)}}.svc--warn .paper__label::before{{background:var(--warn)}}.svc--down .paper__label::before{{background:var(--down)}}
-.svc--warn{{box-shadow:0 0 0 2px var(--warn),0 24px 50px -36px rgba(27,26,46,.45)}}.svc--down{{box-shadow:0 0 0 3px var(--down),0 24px 50px -36px rgba(27,26,46,.45)}}
+.svc--warn{{box-shadow:0 0 0 2px var(--warn),0 24px 50px -36px rgba(36,71,79,.45)}}.svc--down{{box-shadow:0 0 0 3px var(--down),0 24px 50px -36px rgba(36,71,79,.45)}}
 .svc .paper__title a{{text-decoration:none}}.svc__note{{margin-top:4px;color:var(--muted);font-size:.92rem}}
 .strip{{display:block;width:100%;height:26px;margin-top:16px}}.strip .is-up{{fill:var(--ink);opacity:.82}}.strip .is-down{{fill:var(--down)}}.strip .is-none{{fill:var(--cream-2)}}
 .svc__facts{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 14px;margin:18px 0 0}}.svc__facts dt{{color:var(--muted);font-size:.72rem;font-weight:700;letter-spacing:.02em}}.svc__facts dd{{margin:2px 0 0;font-weight:800;font-size:.98rem;letter-spacing:-.02em;font-variant-numeric:tabular-nums}}
@@ -353,7 +354,7 @@ a{{color:inherit}}h1,h2,h3,p{{margin:0}}::selection{{background:var(--accent);co
  <section class="shell section">
   <article class="cell">
    <p class="cell__label">Daily</p>
-   <h2 class="cell__title">최근 30일, <strong>하루하루의 방문자.</strong> <span style="opacity:.6;font-size:.8em">초록 막대가 오늘</span></h2>
+   <h2 class="cell__title">최근 30일, <strong>하루하루의 방문자.</strong> <span style="opacity:.6;font-size:.8em">주황 막대가 오늘</span></h2>
    {"".join(svg)}
   </article>
  </section>
