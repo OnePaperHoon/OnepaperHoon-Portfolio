@@ -21,11 +21,11 @@ const nowTemplate = live.map((work) => `· ${work.data.title}${liveIds.includes(
 const builtAt = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const liveNote = (id: string) => status[id]?.line ?? "";
 const formatDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-", ".");
-// 토이 프로젝트: public/lab/<name>/ 에 올린 정적 빌드. 카드는 그 페이지를 바로 엽니다.
+// 토이 프로젝트: public/lab/<name>/ 에 올린 정적 빌드. 카드는 어떻게 만들었는지 쓴 노트를 먼저 열고, 노트 첫 줄에서 실행합니다.
 const toys = [
-  { href: "/lab/fireworks/", title: "강 위의 불꽃놀이", kind: "canvas · 연화 17종", cover: "/notes/fireworks/cover.jpg", tint: "#0b0f1f" },
-  { href: "/lab/sokcho/", title: "여행 사진 구", kind: "CSS 3D · 사진 92장", cover: "/notes/sokcho/sphere.jpg", tint: "#1b1a2e" },
-  { href: "/lab/r34/", title: "GT-R R34 Inside out", kind: "Blender · 인터랙티브 단면", cover: "/notes/r34/exterior.jpg", tint: "#2a2533" },
+  { href: "/notes/fireworks-on-the-river", title: "강 위의 불꽃놀이", kind: "canvas · 연화 17종", cover: "/notes/fireworks/cover.jpg", tint: "#0b0f1f" },
+  { href: "/notes/photo-sphere-archive", title: "여행 사진 구", kind: "CSS 3D · 사진 92장", cover: "/notes/sokcho/sphere.jpg", tint: "#1b1a2e" },
+  { href: "/notes/r34-inside-out", title: "GT-R R34 Inside out", kind: "Blender · 인터랙티브 단면", cover: "/notes/r34/exterior.jpg", tint: "#2a2533" },
 ];
 ---
 
@@ -146,11 +146,11 @@ const toys = [
   <section class="section toys" id="toys" data-tone-zone="light">
     <div class="shell work__head">
       <h2 class="headline" data-rise>재미로 만든 것들.</h2>
-      <p class="lede" data-rise style="--i:1">쓸모보다 궁금해서 만든 토이 프로젝트. 누르면 바로 돌아갑니다.</p>
+      <p class="lede" data-rise style="--i:1">쓸모보다 궁금해서 만든 토이 프로젝트. 누르면 어떻게 만들었는지부터 보고, 거기서 바로 실행할 수 있습니다.</p>
     </div>
     <div class="shell toys__grid">
       {toys.map((toy, index) => (
-        <a class="card card--toy" href={toy.href} style={`--tint:${toy.tint}; --i:${index}`} data-rise data-astro-reload>
+        <a class="card card--toy" href={toy.href} style={`--tint:${toy.tint}; --i:${index}`} data-rise>
           <div class="card__head">
             <h3 class="card__title">{toy.title}</h3>
             <span class="card__kind">{toy.kind}</span>
@@ -158,7 +158,7 @@ const toys = [
           <div class="card__shot"><img src={toy.cover} alt="" loading="lazy" decoding="async" /></div>
           <div class="card__foot">
             <span class="badge" data-status="shipped"><i></i>Toy</span>
-            <span class="pill pill--light"><span class="pill__label">열어 보기</span></span>
+            <span class="pill pill--light"><span class="pill__label">소개 보기</span></span>
           </div>
         </a>
       ))}
