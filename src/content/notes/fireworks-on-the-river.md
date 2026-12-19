@@ -2,7 +2,7 @@
 title: 강 위의 불꽃놀이를 캔버스 하나로 만들었다
 summary: 실제 연화 17종을 골라 쏘아 올리는 불꽃놀이. 라이브러리 없이 HTML 파일 하나에 캔버스 2D로 빛을 쌓고 식히는 방식으로 그렸고, 소리도 파일 없이 브라우저에서 합성한다.
 date: 2026-12-19
-tags: [canvas, web-audio, claude-code]
+tags: [canvas, web-audio]
 ---
 
 <p><a class="pill" href="/lab/fireworks/" data-astro-reload>직접 쏘아 보기</a></p>
@@ -64,4 +64,4 @@ tags: [canvas, web-audio, claude-code]
 
 ## 만든 방식
 
-Claude Code와 같이 만들었다. 불꽃 종류와 모양은 실제 연화 사진과 영상을 보고 하나씩 맞췄고, 피날레는 시각표를 짜서 몇 초에 무엇이 터질지 정해 두었다. 확인할 때는 주소에 `?type=willow&t=3`처럼 종류와 시점을 넣어 그 순간을 바로 캡처하고, `?bench`로 프레임 시간을 쟀다. 라이브러리 없이 HTML 파일 하나, 약 40KB다.
+불꽃 종류와 모양은 실제 연화 사진과 영상을 보고 하나씩 맞췄고, 피날레는 시각표를 짜서 몇 초에 무엇이 터질지 정해 두었다. 확인할 때는 주소에 `?type=willow&t=3`처럼 종류와 시점을 넣어 그 순간을 바로 캡처하고, `?bench`로 프레임 시간을 쟀다. 라이브러리 없이 HTML 파일 하나, 약 40KB다.

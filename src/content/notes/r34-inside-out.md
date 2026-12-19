@@ -2,7 +2,7 @@
 title: R34의 속을 열어 보는 사이트를 하루 만에 만들었다
 summary: 공개된 인터랙티브 자동차 사이트를 가져와 스카이라인 GT-R R34로 바꿨다. 엔진과 구동계는 Blender 스크립트로 직접 모델링하고 렌더했다. 생성형 이미지는 쓰지 않았다.
 date: 2026-10-02
-tags: [blender, 3d, claude-code, vite]
+tags: [blender, 3d, vite]
 ---
 
 <p><a class="pill" href="/lab/r34/" data-astro-reload>직접 눌러 보기</a></p>
@@ -61,11 +61,8 @@ tags: [blender, 3d, claude-code, vite]
 
 ## 쓴 도구
 
-작업은 Claude Code에 맡기고 나는 방향을 정하고 결과를 확인했다.
-
 | 도구 | 용도 |
 | --- | --- |
-| Claude Code | 전체 진행: 검색, 스크립트 작성, 명령 실행, 결과 확인 |
 | Git | 원본 VEYRA v1.0.0 클론 |
 | GitHub CLI | 코드 검색으로 R34 모델 파일(GLB)이 올라간 저장소 찾기 |
 | curl | 모델 다운로드, Sketchfab 공개 API로 라이선스 확인 |
