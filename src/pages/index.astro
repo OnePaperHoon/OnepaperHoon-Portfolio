@@ -23,6 +23,8 @@ const liveNote = (id: string) => status[id]?.line ?? "";
 const formatDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-", ".");
 // 토이 프로젝트: public/lab/<name>/ 에 올린 정적 빌드. 카드는 어떻게 만들었는지 쓴 노트를 먼저 열고, 노트 첫 줄에서 실행합니다.
 const toys = [
+  { href: "/notes/sakura-mountain-shrine", title: "벚꽃 신사", kind: "ply2d 복셀 · 산 위 신사", cover: "/notes/sakura/cover.jpg", tint: "#3a2430" },
+  { href: "/notes/forest-road-voxel-map", title: "숲길 마을", kind: "ply2d 복셀 · 6만 칸 지도", cover: "/notes/forest/cover.jpg", tint: "#2a3320" },
   { href: "/notes/fireworks-on-the-river", title: "강 위의 불꽃놀이", kind: "canvas · 연화 17종", cover: "/notes/fireworks/cover.jpg", tint: "#0b0f1f" },
   { href: "/notes/photo-sphere-archive", title: "여행 사진 구", kind: "CSS 3D · 사진 92장", cover: "/notes/sokcho/sphere.jpg", tint: "#1b1a2e" },
   { href: "/notes/r34-inside-out", title: "GT-R R34 Inside out", kind: "Blender · 인터랙티브 단면", cover: "/notes/r34/exterior.jpg", tint: "#2a2533" },
