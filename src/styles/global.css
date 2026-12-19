@@ -271,10 +271,12 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- 작업 그리드 ---------- */
 .work__head > * { max-width: var(--span-8); }
 .work__head .lede { margin-top: 16px; }
-.work__layout { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap); margin-top: clamp(48px, 7vw, 88px); }
-.work__grid { grid-column: 1 / span 8; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
-.work__side { grid-column: 9 / -1; display: flex; justify-content: center; }
-.work__side .paper-slot { position: sticky; top: calc(50vh - 150px); --slot-w: clamp(150px, 15vw, 210px); height: max-content; }
+/* 작업 카드와 토이 카드는 같은 3열·같은 비율. 작업 수를 적은 종이는 제목 오른쪽에 */
+.work__head--slot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gap); }
+.work__layout { position: relative; margin-top: clamp(48px, 7vw, 88px); }
+.work__grid, .toys__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
+.work__side { flex: none; margin-right: clamp(8px, 3vw, 48px); }
+.work__side .paper-slot { --slot-w: clamp(130px, 13vw, 180px); }
 
 .card { position: relative; display: flex; flex-direction: column; aspect-ratio: 3 / 4; overflow: hidden; border-radius: var(--radius); background: var(--tint, var(--ink)); color: #fff; text-decoration: none; isolation: isolate; transition: transform 420ms var(--ease), box-shadow 420ms var(--ease); }
 .card:hover, .card:focus-visible { transform: translateY(-6px); box-shadow: 0 40px 70px -40px rgba(27, 26, 46, 0.6); }
@@ -295,8 +297,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- 토이 프로젝트 ---------- */
 .toys { padding-top: 0; }
-.toys__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); margin-top: clamp(40px, 6vw, 72px); }
-.card--toy { aspect-ratio: 4 / 5; }
+/* Work 카드와 같은 2열·같은 폭(12칸 중 8칸)·같은 비율 */
+.toys__grid { margin-top: clamp(40px, 6vw, 72px); }
 .card--toy .card__shot { margin: 22px 22px 0; border-radius: 12px 12px 0 0; }
 .card--toy .card__shot img { object-position: center; }
 
@@ -587,10 +589,8 @@ main { position: relative; }
   .cell--paper { padding-block: 44px; }
   .cell--paper .paper-slot { --slot-w: min(50vw, 220px); }
   .feature__slot { position: relative; right: auto; bottom: auto; margin: 34px auto 0; --slot-w: min(54vw, 240px); }
-  .work__layout { grid-template-columns: minmax(0, 1fr); }
-  .work__grid { grid-column: 1; }
+  .work__grid, .toys__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .work__side { display: none; }
-  .toys__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .note-row { grid-template-columns: minmax(0, 1fr) auto; }
   .note-row time { grid-column: 1 / -1; }
   .note-row p { grid-column: 1; }

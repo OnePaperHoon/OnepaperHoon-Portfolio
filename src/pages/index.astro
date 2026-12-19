@@ -129,16 +129,18 @@ const toys = [
   )}
 
   <section class="section" id="work" data-tone-zone="light">
-    <div class="shell work__head">
-      <h2 class="headline" data-rise>실제로 쓰려고<br />만든 것들.</h2>
-      <p class="lede" data-rise style="--i:1">카드에 마우스를 올리면, 종이가 그 작업의 원칙을 보여줍니다.</p>
+    <div class="shell work__head work__head--slot">
+      <div>
+        <h2 class="headline" data-rise>실제로 쓰려고<br />만든 것들.</h2>
+        <p class="lede" data-rise style="--i:1">카드에 마우스를 올리면, 종이가 그 작업의 원칙을 보여줍니다.</p>
+      </div>
+      <div class="work__side">
+        <PaperSlot label="Work" title={`만든 것 ${works.length}`} body={`운영 중 ${live.length} · npm ${packages.length}`} foot="05" tilt="-3,-14,3" />
+      </div>
     </div>
     <div class="shell work__layout">
       <div class="work__grid">
         {works.map((work, index) => <WorkCard entry={work} index={index} total={works.length} />)}
-      </div>
-      <div class="work__side">
-        <PaperSlot label="Work" title={`만든 것 ${works.length}`} body={`운영 중 ${live.length} · npm ${packages.length}`} foot="05" tilt="-3,-14,3" />
       </div>
     </div>
   </section>
