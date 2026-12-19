@@ -71,6 +71,154 @@ def bar_rows(rows, label_fn, max_items=8, unit="명"):
     out.append("</ol>")
     return "".join(out)
 
+# ---- 운영 (ops.py 가 5분마다 쓰는 ops.json). 없으면 이 섹션은 건너뛴다.
+import os
+OPS_PATH = os.path.join(os.path.dirname(os.path.abspath(sys.argv[2])), "ops.json")
+try:
+    ops = json.load(open(OPS_PATH, encoding="utf-8"))
+except Exception:
+    ops = None
+
+LEVEL_KO = {"ok": "정상", "warn": "확인 필요", "down": "장애"}
+
+def ago(ts):
+    if not ts:
+        return "기록 없음"
+    sec = max(0, now.timestamp() - ts)
+    if sec < 90:
+        return "방금"
+    if sec < 3600:
+        return f"{int(sec // 60)}분 전"
+    if sec < 86400 * 2:
+        return f"{int(sec // 3600)}시간 전"
+    return f"{int(sec // 86400)}일 전"
+
+def when(ts):
+    return datetime.datetime.fromtimestamp(ts, KST).strftime("%m/%d %H:%M") if ts else "—"
+
+def pct(v):
+    return "—" if v is None else (f"{v:.0f}%" if v >= 99.995 or v == 0 else f"{v:.2f}%")
+
+def gb(n):
+    return f"{n / 1024 ** 3:.1f}GB"
+
+def strip(spark):
+    """최근 24시간을 5분 칸 288개로. 칸마다 그 시각 점검 결과."""
+    slots = [None] * 288
+    start = now.timestamp() - 86400
+    for t, up, ms in spark:
+        i = int((t - start) // 300)
+        if 0 <= i < 288:
+            slots[i] = (up, ms, t)
+    out = ['<svg class="strip" viewBox="0 0 864 26" preserveAspectRatio="none" role="img" aria-label="최근 24시간 5분 점검">']
+    for i, slot in enumerate(slots):
+        if slot is None:
+            cls, tip = "is-none", "기록 없음"
+        else:
+            cls = "is-up" if slot[0] else "is-down"
+            tip = f"{when(slot[2])} · {'응답' if slot[0] else '응답 없음'} · {slot[1]}ms"
+        out.append(f'<rect class="{cls}" x="{i * 3}" y="0" width="2.2" height="26"><title>{tip}</title></rect>')
+    out.append("</svg>")
+    return "".join(out)
+
+def svc_card(s):
+    logs = s.get("logs") or {}
+    chk = s["check"]
+    facts = [
+        ("가동률 24시간", pct(s.get("uptime_24h"))),
+        ("가동률 7일", pct(s.get("uptime_7d"))),
+        ("요청 24시간", fmt(logs["requests"]) if logs else "로그 없음"),
+        ("5xx 24시간", (f'{fmt(logs["s5"])}건' if logs else "—")),
+        ("응답 p95", (f'{logs["p95"]}ms' if logs and logs.get("p95") is not None else "—")),
+        ("인증서", (f'{s["tls_days"]}일 남음' if s.get("tls_days") is not None else "확인 실패")),
+        ("배포·재시작", ago(s.get("deploy"))),
+        ("점검 응답", f'{chk["ms"]}ms'),
+    ]
+    issues = "".join(f'<li class="is-{esc(i["level"])}">{esc(i["text"])}</li>' for i in s.get("issues", []))
+    errs = "".join(f"<li><code>{esc(k)}</code> × {v}</li>" for k, v in (logs.get("errors") or []))
+    cons = " · ".join(
+        f'<span class="con con--{"ok" if c["state"] == "running" and c.get("health") != "unhealthy" else "bad"}" title="{esc(c.get("image", ""))} · 재시작 {c.get("restarts", 0)}회 · 시작 {when(c.get("started"))}">{esc(c["name"])}</span>'
+        for c in s.get("containers", [])
+    )
+    return f"""<article class="paper svc svc--{esc(s['level'])}">
+ <p class="paper__label">{esc(s['kind'])}<small>{LEVEL_KO[s['level']]}</small></p>
+ <h3 class="paper__title"><a href="{esc(s['url'])}" target="_blank" rel="noreferrer">{esc(s['name'])}</a></h3>
+ <p class="svc__note">{esc(chk['note'])}</p>
+ {strip(s.get('spark', []))}
+ <dl class="svc__facts">{"".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>" for k, v in facts)}</dl>
+ {f'<ul class="svc__issues">{issues}</ul>' if issues else ''}
+ {f'<ul class="svc__errs">{errs}</ul>' if errs else ''}
+ {f'<p class="svc__cons">{cons}</p>' if cons else ''}
+</article>"""
+
+def meter(label, used, total, sub):
+    ratio = used / total if total else 0
+    return f'<li><span class="meter__label">{label}</span><span class="bars__track"><i style="width:{ratio * 100:.1f}%"></i></span><span class="meter__num">{ratio * 100:.0f}%<small>{sub}</small></span></li>'
+
+ops_html = ""
+ops_head = ""
+if ops:
+    services = ops.get("services", [])
+    issues = [(s["name"], i) for s in services for i in s.get("issues", [])]
+    issues += [("서버", i) for i in ops.get("host_issues", [])]
+    issues += [("정기 작업", {"level": j["level"], "text": f'{j["name"]} — {ago(j["last"]) if j["last"] else j["note"]}'}) for j in ops.get("jobs", []) if j["level"] != "ok"]
+    issues.sort(key=lambda x: {"down": 0, "warn": 1}.get(x[1]["level"], 2))
+    downs = sum(1 for _, i in issues if i["level"] == "down")
+    title = "모두 돌아가는 중." if not issues else (f"장애 {downs}건, 확인할 것 {len(issues) - downs}건." if downs else f"확인할 것 {len(issues)}건.")
+    checked = datetime.datetime.fromtimestamp(ops["generated"], KST).strftime("%m월 %d일 %H:%M")
+    alert_list = "".join(f'<li class="is-{esc(i["level"])}"><b>{esc(n)}</b><span>{esc(i["text"])}</span></li>' for n, i in issues)
+    h = ops["host"]
+    jobs_rows = "".join(
+        f'<tr class="is-{esc(j["level"])}"><th>{esc(j["name"])}</th><td>{esc(ago(j["last"]))}</td><td>{esc(j["note"])}</td></tr>'
+        for j in ops.get("jobs", [])
+    )
+    f = ops.get("feedline") or {}
+    feed_html = ""
+    if f and not f.get("error"):
+        fail_rows = "".join(
+            f'<li><b>{esc(x["name"])}</b><span>{fmt(x["count"])}회 연속 · {esc(x.get("error") or "")} · 마지막 성공 {esc(ago(x.get("since")))}</span></li>'
+            for x in f.get("failing", [])
+        ) or '<li class="is-ok"><span>실패 중인 소스 없음</span></li>'
+        ai = "꺼짐" if f.get("ai_disabled") else ("켜짐" if f.get("ai_disabled") is False else "기본값(환경 변수)")
+        feed_html = f"""<section class="paper">
+   <p class="paper__label">FeedLine<small>수집 DB 직접 조회</small></p>
+   <h3 class="paper__title">수집과 비용</h3>
+   <dl class="svc__facts">
+    <div><dt>활성 소스</dt><dd>{fmt(f.get("active", 0))}개</dd></div>
+    <div><dt>24시간 저장 글</dt><dd>{fmt(f.get("inserted_24h", 0))}건</dd></div>
+    <div><dt>마지막 수집</dt><dd>{esc(ago(f.get("last_run")))}</dd></div>
+    <div><dt>외부 AI 호출 24시간</dt><dd>{fmt(f.get("ai_calls_24h", 0))}건</dd></div>
+    <div><dt>AI 분석 스위치</dt><dd>{ai}</dd></div>
+    <div><dt>Discord 운영 알림</dt><dd>{"켜짐" if f.get("alerts_configured") else "꺼짐"}</dd></div>
+   </dl>
+   <p class="svc__sub">연속 실패 중인 소스</p>
+   <ul class="alerts alerts--plain">{fail_rows}</ul>
+  </section>"""
+    ops_head = f"""<p class="eyebrow eyebrow--accent">Ops · 서버 한 대, 서비스 {len(services)}개</p>
+  <h1 class="headline" style="margin-top:14px">{esc(title)}</h1>
+  <p class="lede">5분마다 공개 주소, 인증서, 컨테이너, 접근 로그, 정기 작업을 점검합니다. 마지막 점검 {checked}.</p>
+  {f'<ul class="alerts">{alert_list}</ul>' if issues else ''}"""
+    ops_html = f"""<section class="shell section">
+  <div class="section__head"><h2>서비스.</h2><p>막대 한 칸 = 5분 점검 한 번, 최근 24시간. 주황은 응답 없음</p></div>
+  <div class="grid grid--svc">{"".join(svc_card(s) for s in services)}</div>
+ </section>
+ <section class="shell section">
+  <div class="section__head"><h2>서버와 정기 작업.</h2><p>Contabo VPS 한 대 · 가동 {h["uptime_days"]}일</p></div>
+  <div class="grid">
+   <section class="paper">
+    <p class="paper__label">Host<small>코어 {h["cpus"]}개</small></p>
+    <h3 class="paper__title">자원</h3>
+    <ol class="bars meters">{meter("디스크", h["disk_used"], h["disk_total"], gb(h["disk_used"]) + " / " + gb(h["disk_total"]))}{meter("메모리", h["mem_used"], h["mem_total"], gb(h["mem_used"]) + " / " + gb(h["mem_total"]))}{meter("부하 5분", h["load"][1], h["cpus"], f'{h["load"][1]:.2f}')}</ol>
+   </section>
+   <section class="paper paper--wide">
+    <p class="paper__label">Jobs<small>허용 간격을 넘기면 주황</small></p>
+    <h3 class="paper__title">정기 작업</h3>
+    <table class="jobs"><tbody>{jobs_rows}</tbody></table>
+   </section>
+   {feed_html}
+  </div>
+ </section>"""
+
 # ---- 합산 숫자
 cd = daily(combined)
 t_v, t_h = sums(cd, [today])
@@ -111,7 +259,7 @@ os_label = {"Windows": "Windows", "macOS": "Mac", "iOS": "iPhone·iPad", "Androi
 
 doc = f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>방문 통계 — onepaperhoon</title>
+<meta name="robots" content="noindex,nofollow"><title>운영 · 방문 — onepaperhoon</title><meta http-equiv="refresh" content="300">
 <link rel="icon" type="image/svg+xml" href="https://onepaperhoon.com/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@800;900&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -162,21 +310,43 @@ a{{color:inherit}}h1,h2,h3,p{{margin:0}}::selection{{background:var(--accent);co
 .foot{{padding:clamp(40px,6vw,80px) 0;color:var(--muted);font-size:.88rem}}.foot a{{text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:4px}}
 @media(max-width:860px){{.stats{{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:28px}}.stat:nth-child(3){{border-left:0}}.facts thead{{display:none}}.facts td b{{font-size:1rem}}}}
 @media(max-width:560px){{.site-nav a:nth-child(n+3){{display:none}}}}
+:root{{--ok:#17945a;--warn:#e39b00;--down:var(--accent)}}
+.alerts{{margin:28px 0 0;padding:0;list-style:none;display:grid;gap:8px;max-width:820px}}
+.alerts li{{display:grid;grid-template-columns:10px minmax(7em,max-content) minmax(0,1fr);align-items:baseline;gap:12px;padding:12px 16px;border-radius:14px;background:#fff;box-shadow:0 1px 0 var(--line)}}
+.alerts li::before{{content:"";width:10px;height:10px;border-radius:50%;background:var(--warn);transform:translateY(1px)}}.alerts li.is-down::before{{background:var(--down)}}.alerts li.is-ok::before{{background:var(--ok)}}
+.alerts li b{{font-weight:800}}.alerts li span{{color:var(--muted)}}.alerts--plain{{margin-top:10px}}.alerts--plain li{{grid-template-columns:10px minmax(0,1fr);background:var(--cream);box-shadow:none}}.alerts--plain li span{{display:block;font-size:.88rem}}.alerts--plain li b+span{{grid-column:2}}
+.grid--svc{{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}}
+.svc .paper__label::before{{background:var(--ok)}}.svc--warn .paper__label::before{{background:var(--warn)}}.svc--down .paper__label::before{{background:var(--down)}}
+.svc--warn{{box-shadow:0 0 0 2px var(--warn),0 24px 50px -36px rgba(27,26,46,.45)}}.svc--down{{box-shadow:0 0 0 3px var(--down),0 24px 50px -36px rgba(27,26,46,.45)}}
+.svc .paper__title a{{text-decoration:none}}.svc__note{{margin-top:4px;color:var(--muted);font-size:.92rem}}
+.strip{{display:block;width:100%;height:26px;margin-top:16px}}.strip .is-up{{fill:var(--ink);opacity:.82}}.strip .is-down{{fill:var(--down)}}.strip .is-none{{fill:var(--cream-2)}}
+.svc__facts{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 14px;margin:18px 0 0}}.svc__facts dt{{color:var(--muted);font-size:.72rem;font-weight:700;letter-spacing:.02em}}.svc__facts dd{{margin:2px 0 0;font-weight:800;font-size:.98rem;letter-spacing:-.02em;font-variant-numeric:tabular-nums}}
+.svc__issues,.svc__errs{{margin:16px 0 0;padding:12px 0 0;border-top:1px solid var(--line);list-style:none;display:grid;gap:6px;font-size:.9rem}}.svc__issues li::before{{content:"● ";color:var(--warn)}}.svc__issues li.is-down::before{{color:var(--down)}}
+.svc__errs code{{font-family:var(--mono);font-size:.8rem}}.svc__cons{{margin-top:14px;font-family:var(--mono);font-size:.76rem;color:var(--muted)}}.con::before{{content:"● ";color:var(--ok)}}.con--bad::before{{color:var(--down)}}
+.svc__sub{{margin-top:20px;font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}}
+.meters li{{grid-template-columns:5.5em minmax(0,1fr) 128px}}.meter__label{{font-weight:700;font-size:.9rem}}.meter__num{{text-align:right;font-family:var(--display);font-weight:800;font-size:.95rem;letter-spacing:-.04em}}.meter__num small{{display:block;color:var(--muted);font-family:var(--sans);font-weight:500;font-size:.74rem;letter-spacing:0}}
+.jobs{{width:100%;margin-top:12px;border-collapse:collapse;font-size:.9rem}}.jobs th,.jobs td{{padding:9px 8px 9px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:baseline}}.jobs th{{font-weight:800}}.jobs th::before{{content:"● ";color:var(--ok)}}.jobs tr.is-warn th::before{{color:var(--warn)}}.jobs td:nth-child(2){{white-space:nowrap;font-variant-numeric:tabular-nums}}.jobs td:last-child{{color:var(--muted);font-size:.84rem}}
+.divider{{margin-top:clamp(30px,5vw,60px);padding-top:clamp(30px,5vw,60px);border-top:1.5px solid var(--ink)}}
+@media(max-width:560px){{.svc__facts{{grid-template-columns:repeat(2,minmax(0,1fr))}}.grid--svc{{grid-template-columns:minmax(0,1fr)}}.alerts li{{grid-template-columns:10px minmax(0,1fr)}}.alerts li span{{grid-column:2}}}}
 </style></head><body>
 <header class="site-header"><div class="shell site-header__inner">
  <a class="brand" href="https://onepaperhoon.com/"><span class="brand__sheet" aria-hidden="true"></span><span>onepaperhoon</span></a>
- <nav class="site-nav" aria-label="주요 메뉴"><a href="https://onepaperhoon.com/#work">Work</a><a href="https://onepaperhoon.com/notes">Notes</a><a href="https://onepaperhoon.com/about">About</a><a href="#" aria-current="page">Stats</a></nav>
+ <nav class="site-nav" aria-label="주요 메뉴"><a href="https://onepaperhoon.com/#work">Work</a><a href="https://onepaperhoon.com/notes">Notes</a><a href="https://onepaperhoon.com/about">About</a><a href="#" aria-current="page">Ops</a></nav>
 </div></header>
 <main>
- <section class="shell page-top">
+ {f'<section class="shell page-top">{ops_head}</section>' if ops else ''}
+ {ops_html}
+ <section class="shell {'section' if ops else 'page-top'}">
+  <div class="{'divider' if ops else ''}">
   <p class="eyebrow eyebrow--accent">Stats · 세 사이트 합산</p>
-  <h1 class="headline" style="margin-top:14px">숫자는 있는 그대로.</h1>
+  <{'h2' if ops else 'h1'} class="headline" style="margin-top:14px">숫자는 있는 그대로.</{'h2' if ops else 'h1'}>
   <p class="lede">onepaperhoon.com · rouletteside.com · psychicdollop.com 의 최근 30일. 매시간 갱신, 마지막 갱신 {now.strftime("%m월 %d일 %H:%M")}.</p>
   <div class="stats">
    <div class="stat"><span class="stat__value">{fmt(t_v)}</span><span class="stat__label">오늘 방문자</span><span class="stat__sub">페이지뷰 {fmt(t_h)}</span></div>
    <div class="stat"><span class="stat__value">{fmt(w_v)}</span><span class="stat__label">최근 7일</span><span class="stat__sub">페이지뷰 {fmt(w_h)}</span></div>
    <div class="stat"><span class="stat__value">{fmt(m_v)}</span><span class="stat__label">최근 30일</span><span class="stat__sub">페이지뷰 {fmt(m_h)}</span></div>
    <div class="stat"><span class="stat__value">{(m_v / max(1, len([k for k in days if k in cd]))):.1f}</span><span class="stat__label">하루 평균</span><span class="stat__sub">기록이 있는 날 기준</span></div>
+  </div>
   </div>
  </section>
 
@@ -211,4 +381,4 @@ a{{color:inherit}}h1,h2,h3,p{{margin:0}}::selection{{background:var(--accent);co
 </main>
 </body></html>"""
 open(OUT, "w", encoding="utf-8").write(doc)
-print(f"rendered {OUT}: today {t_v}/{t_h}, 30d {m_v}/{m_h}")
+print(f"rendered {OUT}: today {t_v}/{t_h}, 30d {m_v}/{m_h}, ops {'yes' if ops else 'no'}")
