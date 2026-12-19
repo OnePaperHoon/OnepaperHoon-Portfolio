@@ -20,6 +20,9 @@
   .menu span { color: #4f4a42; }
   .caption { position: fixed; left: 50%; bottom: 42px; z-index: 2; margin: 0; transform: translateX(-50%); color: #c9a35f; text-transform: uppercase; opacity: 0; transition: opacity 400ms; pointer-events: none; white-space: nowrap; }
   .caption.on { opacity: 1; }
+  .snd { all: unset; position: fixed; right: 16px; top: 12px; z-index: 2; cursor: pointer; padding: 3px 8px; color: #7d6f55; border-radius: 3px; }
+  .snd:hover, .snd:focus-visible { color: #ffd98f; background: rgba(255, 200, 110, 0.08); }
+  .snd.on { color: #e8c27a; }
   @media (max-width: 640px) { .menu { display: none; } .hud { display: none; } }
 </style>
 </head>
@@ -27,7 +30,8 @@
 <canvas id="c" aria-label="강 위의 불꽃놀이 애니메이션"></canvas>
 <ul class="menu mono" id="menu" aria-label="불꽃 종류"></ul>
 <p class="caption mono" id="cap" aria-live="polite"></p>
-<p class="hud mono"><b>click</b> 랜덤 · <b>1–u</b> 종류 · <b>space</b> 피날레 · <b>p</b> 멈춤</p>
+<button class="snd mono" id="snd" type="button" aria-pressed="false">♪ 소리 끔</button>
+<p class="hud mono"><b>click</b> 랜덤 · <b>1–u</b> 종류 · <b>space</b> 피날레 · <b>p</b> 멈춤 · <b>m</b> 소리</p>
 <a class="back mono" href="/">← onepaperhoon</a>
 <script>
 (() => {
@@ -261,7 +265,7 @@
       flash(x, y, 7);
       sphere(70, V * 0.5, (vx, vy) => star(x, y, vx, vy, { life: 0.35, pal: WHITE, dot: 1, b: 1.4 }));
     } },
-    { id: "waterfall", ko: "다리 폭포", en: "niagara", ground: true, note: "다리 상판에서 금빛 불꽃이 강으로 쏟아진다", fire() { falls = clock + 7; } },
+    { id: "waterfall", ko: "다리 폭포", en: "niagara", ground: true, note: "다리 상판에서 금빛 불꽃이 강으로 쏟아진다", fire() { falls = clock + 7; sound.hiss(7); } },
   ];
   const KEYS = "1234567890qwertyu";
 
@@ -275,11 +279,118 @@
   }
 
   // 로켓 → 정점에서 해당 탄이 터진다
+
+  // ── 소리: 음원 파일 없이 Web Audio 로 합성한다 ──
+  // 발사는 쉭(휘슬 탄은 올라가는 휘파람), 터짐은 낮은 쿵 + 짧은 파열음. 화면 위쪽(멀리) 터질수록 소리가 늦고 작다.
+  // 좌우 위치로 스테레오를 나눈다. 브라우저가 첫 입력 전엔 소리를 막으므로 첫 클릭·키에서 켠다(사용자가 끄면 기억).
+  const sound = (() => {
+    let ac = null, out = null, noise = null, on = false;
+    const saidOff = () => { try { return localStorage.getItem("fw-sound") === "off"; } catch { return false; } };
+    const btn = document.getElementById("snd");
+    function init() {
+      if (ac) return;
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.25;
+      out = ac.createGain(); out.gain.value = 0.9;
+      out.connect(comp).connect(ac.destination);
+      const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      noise = buf;
+    }
+    function set(v, remember) {
+      if (v) { init(); ac.resume(); } else if (ac) ac.suspend();
+      on = v;
+      btn.textContent = v ? "♪ 소리 켬" : "♪ 소리 끔";
+      btn.classList.toggle("on", v);
+      btn.setAttribute("aria-pressed", String(v));
+      if (remember) try { localStorage.setItem("fw-sound", v ? "on" : "off"); } catch {}
+    }
+    btn.addEventListener("click", (e) => { e.stopPropagation(); set(!on, true); });
+    // 첫 입력에서 켠다 (예전에 직접 끈 적이 있으면 그대로 둔다)
+    // 버튼이나 m 키로 시작하면 그쪽이 켜고 끄므로 여기선 건드리지 않는다
+    const first = (e) => {
+      if (e.target === btn || e.key === "m") return;
+      if (!saidOff() && !on) set(true, false);
+      removeEventListener("pointerdown", first, true); removeEventListener("keydown", first, true);
+    };
+    addEventListener("pointerdown", first, true);
+    addEventListener("keydown", first, true);
+
+    const ok = () => on && ac; // 막 켠 직후엔 아직 resume 중이라도 예약해 두면 이어서 난다
+    const pan = (x) => { const p = ac.createStereoPanner(); p.pan.value = Math.max(-0.85, Math.min(0.85, (x / W) * 2 - 1)); p.connect(out); return p; };
+    // 멀수록(화면 위쪽) 늦고 작게: 0 = 강 바로 위, 1 = 화면 꼭대기
+    const far = (y) => Math.max(0, Math.min(1, 1 - y / deckY));
+    function burstNoise(dst, t, dur, type, f, q, peak) {
+      const src = ac.createBufferSource(); src.buffer = noise; src.loop = true;
+      const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(fl).connect(g).connect(dst);
+      src.start(t, Math.random() * 1.5); src.stop(t + dur + 0.05);
+      return fl;
+    }
+    return {
+      toggle() { set(!on, true); },
+      pause(p) { if (ac && on) p ? ac.suspend() : ac.resume(); },
+      /** 발사: 올라가는 시간 동안 */
+      launch(x, dur, whistle) {
+        if (!ok()) return;
+        const t = ac.currentTime, dst = pan(x);
+        const fl = burstNoise(dst, t, Math.min(dur, 1.6), "bandpass", 900, 1.2, 0.09);
+        fl.frequency.exponentialRampToValueAtTime(2600, t + Math.min(dur, 1.6));
+        if (whistle) {
+          const o = ac.createOscillator(), g = ac.createGain(), v = ac.createOscillator(), vg = ac.createGain();
+          o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(3200, t + dur);
+          v.frequency.value = 22; vg.gain.value = 40; v.connect(vg).connect(o.frequency);
+          g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.08); g.gain.setValueAtTime(0.06, t + dur - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          o.connect(g).connect(dst); o.start(t); v.start(t); o.stop(t + dur + 0.05); v.stop(t + dur + 0.05);
+        }
+      },
+      /** 터짐. kind: big(대형) · salute(축포) · crackle · strobe · sizzle(버드나무·카무로) */
+      boom(x, y, big, kind) {
+        if (!ok()) return;
+        const f = far(y), t = ac.currentTime + 0.08 + f * 0.35, k = Math.min(1.6, big) * (1 - f * 0.45);
+        const dst = pan(x);
+        // 몸통: 내려가는 사인 + 저역 잡음
+        const o = ac.createOscillator(), g = ac.createGain();
+        const f0 = kind === "salute" ? 140 : 95;
+        o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.9);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7 * k, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "big" ? 2.2 : 1.3));
+        o.connect(g).connect(dst); o.start(t); o.stop(t + 2.4);
+        burstNoise(dst, t, kind === "big" ? 2.8 : 1.6, "lowpass", 420, 0.7, 0.5 * k);
+        // 파열음: 축포는 크고 날카롭게
+        burstNoise(dst, t, kind === "salute" ? 0.35 : 0.12, "highpass", kind === "salute" ? 1200 : 2200, 0.7, (kind === "salute" ? 0.9 : 0.25) * k);
+        if (kind === "crackle" || kind === "strobe" || kind === "big") {
+          const n = kind === "strobe" ? 26 : kind === "big" ? 30 : 55, t0 = t + (kind === "big" ? 1.0 : 0.5), span = kind === "strobe" ? 2.4 : 1.6;
+          for (let i = 0; i < n; i++) {
+            const ti = t0 + Math.random() * span;
+            const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, (x / W) * 2 - 1 + (Math.random() - 0.5) * 0.5)); p.connect(out);
+            burstNoise(p, ti, 0.02 + Math.random() * 0.03, "highpass", 1800 + Math.random() * 2500, 0.8, (kind === "strobe" ? 0.12 : 0.22) * (0.5 + Math.random()) * (1 - f * 0.4));
+          }
+        }
+        if (kind === "sizzle" || kind === "big") burstNoise(dst, t + 0.3, 3.2, "highpass", 5200, 0.5, 0.05 * k);
+      },
+      /** 다리 폭포: 7초 동안 쏴아 */
+      hiss(sec) {
+        if (!ok()) return;
+        const t = ac.currentTime, src = ac.createBufferSource(); src.buffer = noise; src.loop = true;
+        const fl = ac.createBiquadFilter(); fl.type = "bandpass"; fl.frequency.value = 3800; fl.Q.value = 0.5;
+        const g = ac.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.6); g.gain.setValueAtTime(0.09, t + sec - 1); g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+        src.connect(fl).connect(g).connect(out); src.start(t); src.stop(t + sec + 0.1);
+      },
+    };
+  })();
+  const SOUND_KIND = { grand: "big", salute: "salute", crackle: "crackle", strobe: "strobe", willow: "sizzle", kamuro: "sizzle", horsetail: "sizzle" };
+
   function launch(type, x, targetY, big = 1) {
     if (type.ground) { type.fire(); caption(type); return; }
     if (type.id === "grand") next = Math.max(next, clock + 9.5); // 한 발이 다 질 때까지 다른 탄을 쏘지 않는다
     const y0 = deckY, tY = targetY ?? H * (0.16 + R() * 0.24), G = 260;
-    parts.push({ rocket: type, x, y: y0, px: x, py: y0, vx: type.id === "grand" ? 0 : (R() - 0.5) * 16, vy: -Math.sqrt(2 * G * Math.max(60, y0 - tY)), big, age: 0, life: 9 });
+    const vy = -Math.sqrt(2 * G * Math.max(60, y0 - tY));
+    parts.push({ rocket: type, x, y: y0, px: x, py: y0, vx: type.id === "grand" ? 0 : (R() - 0.5) * 16, vy, big, age: 0, life: 9 });
+    sound.launch(x, Math.max(0.3, (-vy - 25) / G), type.rocket === "whistle");
   }
   const randomType = () => TYPES[(R() * (TYPES.length - 1)) | 0];
 
@@ -351,7 +462,7 @@
           stamp(p.px, p.py, p.x, p.y, 0.35 + R() * 0.3, GOLD, 0.3, 0, 0);
           if (R() < 0.3) star(p.x, p.y, (R() - 0.5) * 24, 16 + R() * 24, { life: 0.4 + R() * 0.4, b: 0.5, drag: 2.6, g: 60 });
         }
-        if (p.vy > -25) { p.rocket.fire(p.x, p.y, 240 * S * p.big); flash(p.x, p.y); caption(p.rocket); dead = true; }
+        if (p.vy > -25) { p.rocket.fire(p.x, p.y, 240 * S * p.big); flash(p.x, p.y); caption(p.rocket); sound.boom(p.x, p.y, p.big, SOUND_KIND[p.rocket.id]); dead = true; }
       } else {
         const d = Math.exp(-p.drag * dt);
         p.vx *= d; p.vy *= d; p.vy += p.g * S * dt;
@@ -514,7 +625,8 @@
   canvas.addEventListener("pointerdown", (e) => { launch(randomType(), e.clientX, Math.min(e.clientY, deckY - 120), 1.1); next = Math.max(next, clock + 2.5); });
   addEventListener("keydown", (e) => {
     if (e.code === "Space") { e.preventDefault(); finale(); return; }
-    if (e.key === "p") { paused = !paused; return; }
+    if (e.key === "p") { paused = !paused; sound.pause(paused); return; }
+    if (e.key === "m") { sound.toggle(); return; }
     const i = KEYS.indexOf(e.key.toLowerCase());
     if (i >= 0 && !e.metaKey && !e.ctrlKey && !e.altKey) { launch(TYPES[i], W * (0.25 + R() * 0.5)); next = Math.max(next, clock + 2.5); }
   });
