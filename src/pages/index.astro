@@ -21,6 +21,12 @@ const nowTemplate = live.map((work) => `· ${work.data.title}${liveIds.includes(
 const builtAt = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const liveNote = (id: string) => status[id]?.line ?? "";
 const formatDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-", ".");
+// 토이 프로젝트: public/lab/<name>/ 에 올린 정적 빌드. 카드는 그 페이지를 바로 엽니다.
+const toys = [
+  { href: "/lab/fireworks/", title: "강 위의 불꽃놀이", kind: "canvas · 연화 17종", cover: "/notes/fireworks/cover.jpg", tint: "#0b0f1f" },
+  { href: "/lab/sokcho/", title: "여행 사진 구", kind: "CSS 3D · 사진 92장", cover: "/notes/sokcho/sphere.jpg", tint: "#1b1a2e" },
+  { href: "/lab/r34/", title: "GT-R R34 Inside out", kind: "Blender · 인터랙티브 단면", cover: "/notes/r34/exterior.jpg", tint: "#2a2533" },
+];
 ---
 
 <Base flyIn>
@@ -41,6 +47,7 @@ const formatDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-
         <p class="hero__tagline">한 장에서 시작해,<br />매일 돌아가는 서비스로.</p>
       </div>
       <PaperSlot class="hero__slot" label="One paper" title="한 장" body={"한장훈 → 한 장 → one paper.\n작업을 한 장씩 넘겨 보세요."} foot="00" tilt="-10,18,-7" shadow={0} backlit={0.2} />
+      <div class="hero__laptop" data-laptop></div>
       <ul class="hero__made" aria-label="만든 것들">
         {works.map((work) => <li><a href={`/work/${work.id}`}>{work.data.title}</a></li>)}
       </ul>
@@ -65,13 +72,13 @@ const formatDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-
   <section class="section" data-tone-zone="light">
     <div class="shell numbers__grid">
       <div>
-        <h2 class="headline headline--center" data-rise>숫자는 있는 그대로.</h2>
+        <h2 class="headline" data-rise>숫자는 있는 그대로.</h2>
         <div class="stats">
           <div class="stat" data-rise style="--i:1"><span class="stat__value">{works.length}</span><span class="stat__label">만들어서 공개한 것</span></div>
           <div class="stat" data-rise style="--i:2"><span class="stat__value">{live.length}</span><span class="stat__label">지금 돌아가는 서비스</span></div>
           <div class="stat" data-rise style="--i:3"><span class="stat__value">{packages.length}</span><span class="stat__label">npm에 올린 패키지</span></div>
         </div>
-        <p class="numbers__note headline--center" data-rise>크게 부풀릴 숫자는 없습니다. 대신 <strong>전부 실제로 돌아갑니다.</strong></p>
+        <p class="numbers__note" data-rise>크게 부풀릴 숫자는 없습니다. 대신 <strong>전부 실제로 돌아갑니다.</strong></p>
       </div>
       <PaperSlot class="numbers__slot" label="Now running" title="지금 돌아가는 것" body={nowTemplate.replace(/\{(\w+)\}/g, (_, id) => liveLines[id]).replace(/  — $/gm, "")} foot={hasLive ? `02 · ${builtAt} 기준` : "02"} tilt="-5,14,4" live={liveIds.length ? liveIds.join(",") : undefined} liveTemplate={liveIds.length ? nowTemplate : undefined} liveLines={liveIds.length ? JSON.stringify(liveLines) : undefined} />
     </div>
@@ -133,6 +140,28 @@ const formatDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-
       <div class="work__side">
         <PaperSlot label="Work" title={`만든 것 ${works.length}`} body={`운영 중 ${live.length} · npm ${packages.length}`} foot="05" tilt="-3,-14,3" />
       </div>
+    </div>
+  </section>
+
+  <section class="section toys" id="toys" data-tone-zone="light">
+    <div class="shell work__head">
+      <h2 class="headline" data-rise>재미로 만든 것들.</h2>
+      <p class="lede" data-rise style="--i:1">쓸모보다 궁금해서 만든 토이 프로젝트. 누르면 바로 돌아갑니다.</p>
+    </div>
+    <div class="shell toys__grid">
+      {toys.map((toy, index) => (
+        <a class="card card--toy" href={toy.href} style={`--tint:${toy.tint}; --i:${index}`} data-rise data-astro-reload>
+          <div class="card__head">
+            <h3 class="card__title">{toy.title}</h3>
+            <span class="card__kind">{toy.kind}</span>
+          </div>
+          <div class="card__shot"><img src={toy.cover} alt="" loading="lazy" decoding="async" /></div>
+          <div class="card__foot">
+            <span class="badge" data-status="shipped"><i></i>Toy</span>
+            <span class="pill pill--light"><span class="pill__label">열어 보기</span></span>
+          </div>
+        </a>
+      ))}
     </div>
   </section>
 

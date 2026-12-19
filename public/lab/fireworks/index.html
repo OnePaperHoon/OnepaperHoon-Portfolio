@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>fireworks · onepaperhoon lab</title>
+<meta name="description" content="강 위의 불꽃놀이. 실제 연화 17종을 골라 쏘아 올릴 수 있습니다." />
+<style>
+  html, body { margin: 0; height: 100%; background: #020308; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .mono { font: 12px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.03em; }
+  .hud { position: fixed; left: 20px; bottom: 16px; z-index: 2; margin: 0; color: #8a7a5a; pointer-events: none; user-select: none; }
+  .hud b { color: #e8c27a; font-weight: 500; }
+  .back { position: fixed; right: 20px; bottom: 16px; z-index: 2; color: #8a7a5a; text-decoration: none; }
+  .back:hover { color: #e8c27a; }
+  .menu { position: fixed; left: 14px; top: 14px; z-index: 2; display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+  .menu button { all: unset; cursor: pointer; display: block; padding: 1px 6px; color: #7d6f55; border-radius: 3px; white-space: nowrap; }
+  .menu button:hover, .menu button:focus-visible { color: #ffd98f; background: rgba(255, 200, 110, 0.08); }
+  .menu kbd { display: inline-block; width: 1.4em; color: #5a5040; font: inherit; }
+  .menu span { color: #4f4a42; }
+  .caption { position: fixed; left: 50%; bottom: 42px; z-index: 2; margin: 0; transform: translateX(-50%); color: #c9a35f; text-transform: uppercase; opacity: 0; transition: opacity 400ms; pointer-events: none; white-space: nowrap; }
+  .caption.on { opacity: 1; }
+  @media (max-width: 640px) { .menu { display: none; } .hud { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="강 위의 불꽃놀이 애니메이션"></canvas>
+<ul class="menu mono" id="menu" aria-label="불꽃 종류"></ul>
+<p class="caption mono" id="cap" aria-live="polite"></p>
+<p class="hud mono"><b>click</b> 랜덤 · <b>1–u</b> 종류 · <b>space</b> 피날레 · <b>p</b> 멈춤</p>
+<a class="back mono" href="/">← onepaperhoon</a>
+<script>
+(() => {
+  "use strict";
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+  const mk = () => { const c = document.createElement("canvas"); return [c, c.getContext("2d")]; };
+  const [fw, fctx] = mk();     // 불꽃 빛 버퍼 (절반 해상도)
+  const [g1, g1x] = mk();      // 번짐 1
+  const [g2, g2x] = mk();      // 번짐 2 (넓게)
+  const [bg, bgx] = mk();      // 배경: 하늘, 도시, 다리, 강 불빛
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const R = Math.random;
+
+  // ---------- 색 ----------
+  // 실제 연화의 색: 금(숯·철가루), 은(알루미늄), 빨강(스트론튬), 초록(바륨), 파랑(구리), 보라(스트론튬+구리)
+  const PALS = [[1, 0.72, 0.34], [0.82, 0.88, 1], [1, 0.3, 0.24], [0.4, 1, 0.5], [0.35, 0.55, 1], [0.82, 0.45, 1], [1, 0.97, 0.9], [1, 0.45, 0.15]];
+  const GOLD = 0, SILVER = 1, RED = 2, WHITE = 6, COLORS = [2, 3, 4, 5, 1];
+  const pick = (a) => a[(R() * a.length) | 0];
+  // 빛의 양 → 화면 밝기 (부드럽게 포화)
+  const LUT = new Uint8Array(4096);
+  for (let i = 0; i < 4096; i++) LUT[i] = Math.round(255 * (1 - Math.exp(-(i / 256) * 1.15)));
+  const GAIN = 4;
+
+  let W, H, DPR, Q, bw, bh, hzB, horizonY, deckY, S, lr, lg, lb, ls, img, u32, MAX;
+  let stars, cars, glints, towers;
+
+  function resize() {
+    DPR = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    Q = W < 700 ? 3 : 2;
+    bw = Math.ceil(W / Q); bh = Math.ceil(H / Q);
+    horizonY = Math.round(H * 0.84);
+    deckY = horizonY - Math.max(14, Math.round(H * 0.028));
+    hzB = Math.floor(horizonY / Q);
+    S = (Math.min(W, H * 1.3) / 900) * 0.85;
+    MAX = W < 700 ? 5000 : 9000;
+    const n = bw * bh;
+    lr = new Float32Array(n); lg = new Float32Array(n); lb = new Float32Array(n); ls = new Float32Array(n);
+    fw.width = bw; fw.height = bh;
+    img = fctx.createImageData(bw, bh);
+    u32 = new Uint32Array(img.data.buffer);
+    g1.width = Math.ceil(W / 4); g1.height = Math.ceil(H / 4);
+    g2.width = Math.ceil(W / 10); g2.height = Math.ceil(H / 10);
+    buildBackdrop();
+  }
+
+  // ---------- 배경 (한 번만 그린다) ----------
+  function buildBackdrop() {
+    bg.width = W * DPR; bg.height = H * DPR;
+    const b = bgx;
+    b.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const sky = b.createLinearGradient(0, 0, 0, horizonY);
+    sky.addColorStop(0, "#010207"); sky.addColorStop(1, "#070b18");
+    b.fillStyle = sky; b.fillRect(0, 0, W, horizonY);
+    b.fillStyle = "#03040a"; b.fillRect(0, horizonY, W, H - horizonY);
+
+    stars = [];
+    for (let i = 0; i < (W * horizonY) / 5200; i++) stars.push([R() * W, R() * (horizonY - 60), R() * 6.28, 0.5 + R() * 2, R() < 0.1 ? 1.6 : 1]);
+
+    // 도시: 다리 뒤 스카이라인. 가운데(도심)가 높다.
+    const base = deckY - 2, maxH = H * 0.075;
+    for (let x = 0; x < W; ) {
+      const w = 8 + R() * 26, mid = 1 - Math.abs(x / W - 0.5) * 1.5;
+      const h = Math.max(4, (0.2 + 0.8 * Math.max(0.12, mid)) * maxH * (0.3 + R() * 0.8));
+      b.fillStyle = "rgba(14,18,34,0.95)"; b.fillRect(x, base - h, w, h);
+      for (let wy = base - h + 3; wy < base - 1; wy += 3) for (let wx = x + 2; wx < x + w - 2; wx += 3) {
+        if (R() > 0.38) continue;
+        const warm = R() < 0.6;
+        b.fillStyle = warm ? `rgba(255,205,135,${0.25 + R() * 0.55})` : `rgba(195,215,255,${0.25 + R() * 0.5})`;
+        b.fillRect(wx, wy, 1.2, 1.2);
+      }
+      if (h > maxH * 0.75) { b.fillStyle = "rgba(255,70,60,0.9)"; b.fillRect(x + w / 2 - 1, base - h - 3, 2, 2); }
+      x += w + (R() < 0.3 ? 3 : 0.5);
+    }
+
+    // 사장교: 탑, 부채꼴 케이블(빛이 점점이 박힌 선), 상판
+    towers = [];
+    const towerH = H * 0.1;
+    for (const tx of [W * 0.16, W * 0.84]) {
+      towers.push([tx, deckY - towerH - 4]);
+      b.strokeStyle = "rgba(205,222,255,0.95)"; b.lineWidth = 1.6;
+      for (const o of [-2, 2]) { b.beginPath(); b.moveTo(tx + o, deckY - towerH); b.lineTo(tx + o, horizonY); b.stroke(); }
+      for (let k = 1; k <= 13; k++) for (const dir of [-1, 1]) {
+        const ex = tx + dir * k * W * 0.0105, sy = deckY - towerH + k * 2.2;
+        b.strokeStyle = "rgba(140,175,235,0.35)"; b.lineWidth = 0.7;
+        b.beginPath(); b.moveTo(tx, sy); b.lineTo(ex, deckY); b.stroke();
+        b.fillStyle = "rgba(210,228,255,0.85)";
+        for (let s = 0.08; s < 1; s += 0.09) b.fillRect(tx + (ex - tx) * s - 0.5, sy + (deckY - sy) * s - 0.5, 1.1, 1.1);
+      }
+    }
+    b.fillStyle = "rgba(175,198,245,0.85)"; b.fillRect(0, deckY, W, 1.4);
+    for (let x = 0; x < W; x += 5) { b.fillStyle = R() < 0.5 ? "rgba(255,220,160,0.9)" : "rgba(220,232,255,0.9)"; b.fillRect(x, deckY - 2.2, 1.2, 1.2); }
+    b.fillStyle = "rgba(120,140,190,0.35)";
+    for (let x = W * 0.04; x < W; x += W * 0.07) b.fillRect(x, deckY + 1, 1.2, horizonY - deckY);
+
+    // 강: 촘촘한 불빛 띠 (멀리 도시와 그 반사)
+    glints = [];
+    const band = H - horizonY;
+    for (let i = 0; i < (W * band) / 38; i++) {
+      const y = horizonY + Math.pow(R(), 1.4) * band, x = R() * W, t = R();
+      const col = t < 0.45 ? "255,226,170" : t < 0.8 ? "225,232,255" : t < 0.93 ? "150,180,255" : "255,150,110";
+      const a = (0.18 + R() * 0.55) * (1 - ((y - horizonY) / band) * 0.55);
+      b.fillStyle = `rgba(${col},${a})`; b.fillRect(x, y, 1.3, 1.1);
+      if (R() < 0.16) glints.push([x, y, col, a, R() * 6.28, 1 + R() * 3]);
+    }
+
+    cars = [];
+    for (let i = 0; i < W / 45; i++) cars.push(newCar(R() < 0.55 ? 1 : -1, R() * W));
+  }
+  function newCar(dir, x) { return { dir, x: x ?? (dir > 0 ? -10 : W + 10), v: (35 + R() * 35) * (W / 1440) }; }
+
+  // ---------- 입자 ----------
+  const parts = [];
+  const flashes = [];
+  function star(x, y, vx, vy, o) {
+    if (parts.length >= MAX) return;
+    parts.push({
+      x, y, px: x, py: y, vx, vy, age: 0, life: o.life, b: o.b ?? 1, pal: o.pal ?? GOLD,
+      drag: o.drag ?? 1.9, g: o.g ?? 38, persist: o.persist ?? 0, strobe: o.strobe ?? 0, split: o.split ?? 0,
+      crackle: o.crackle ?? 0, drop: o.drop ?? 0, wiggle: o.wiggle ?? 0, spark: o.spark ?? 0, thick: o.thick ?? 0, dot: o.dot ?? 0, w: o.w ?? 0, ph: R() * 6.28,
+    });
+  }
+  // 구 표면에 고르게 뿌려 화면에 투영한다. 남은 자리에 맞춰 개수를 줄여 피날레에서도 버틴다.
+  function sphere(n, v, fn) {
+    n = Math.round(n * Math.max(0.2, 1 - parts.length / MAX));
+    for (let i = 0; i < n; i++) {
+      const u = R() * 2 - 1, th = R() * Math.PI * 2, rr = Math.sqrt(1 - u * u), s = v * (0.9 + R() * 0.15);
+      fn(Math.cos(th) * rr * s, Math.sin(th) * rr * s);
+    }
+  }
+  const flash = (x, y, size = 3) => flashes.push({ x, y, age: 0, size });
+
+  // ---------- 연화 16종 ----------
+  // 대형 연화 한 발: 흰 국화 → 금빛 국화와 안쪽 색 꽃 → 가장자리 위성탄 → 금빛 카무로 구 → 버드나무로 흘러내림 → 떨어지는 별
+  function grand(x, y) {
+    const Rad = Math.min(W, H * 1.15) * 0.36;
+    const disc = (r) => { const a = R() * 6.28, d = Math.sqrt(R()) * r; return [Math.cos(a) * d, Math.sin(a) * d * 0.95]; };
+    flash(x, y, 6);
+    sphere(170, Rad * 1.25, (vx, vy) => star(x, y, vx, vy, { life: 1.0, drag: 2.0, g: 10, pal: WHITE, spark: 1, b: 0.6 }));
+    sphere(380, Rad * 1.7, (vx, vy) => star(x, y, vx, vy, { life: 2.3 + R() * 0.5, drag: 1.7, g: 18, spark: 1, persist: 0.3, b: 0.8 }));
+    at(0.25, () => {
+      for (let j = 0; j < 9; j++) {
+        const [ox, oy] = disc(Rad * 0.38), c = pick([2, 3, 4, 5, 2, 3, 4, 5, 1]);
+        sphere(45, Rad * 0.3, (vx, vy) => star(x + ox, y + oy, vx, vy, { life: 1.6, drag: 2.2, g: 10, pal: c, b: 0.9 }));
+      }
+    });
+    at(0.95, () => {
+      for (let j = 0; j < 14; j++) {
+        const a = (j / 14) * 6.28 + R() * 0.2, d = Rad * (0.72 + R() * 0.18), sx = x + Math.cos(a) * d, sy = y + Math.sin(a) * d;
+        sphere(34, Rad * 0.27, (vx, vy) => star(sx, sy, vx, vy, { life: 1.0, drag: 2.4, g: 15, pal: WHITE, spark: 1, persist: 0.35, w: 0.5, b: 1.2 }));
+      }
+    });
+    at(1.5, () => {
+      const n = Math.round(650 * Math.max(0.25, 1 - parts.length / MAX));
+      for (let j = 0; j < n; j++) {
+        const [ox, oy] = disc(Rad * 0.98), a = R() * 6.28, v = (10 + R() * 25) * S;
+        star(x + ox, y + oy, Math.cos(a) * v + ox * 0.15, Math.sin(a) * v + oy * 0.15, { life: 1.4 + R() * 0.9, spark: 1, w: 0.25, persist: 0.6, drag: 1.5, g: 25, b: 0.95 });
+      }
+      for (let j = 0; j < 10; j++) { const [ox, oy] = disc(Rad * 0.8); sphere(18, Rad * 0.2, (vx, vy) => star(x + ox, y + oy, vx, vy, { life: 0.5, pal: WHITE, dot: 1, w: 1, b: 1.3, drag: 2.5 })); }
+    });
+    at(2.4, () => {
+      const n = Math.round(170 * Math.max(0.3, 1 - parts.length / MAX));
+      for (let j = 0; j < n; j++) {
+        const [ox, oy] = disc(Rad * 0.92);
+        star(x + ox, y + oy - Rad * 0.08, (R() - 0.5) * 6, 5 + R() * 15, { life: 2.8 + R() * 1.2, g: 150, drag: 1.3, persist: 0.95, spark: 0.4, b: 1.25, w: 0.55, drop: 1.3 + R() * 1.4 });
+      }
+    });
+  }
+
+  const TYPES = [
+    { id: "grand", ko: "대형 연화", en: "grand", rocket: "white", note: "한 발이 국화 · 색 꽃 · 위성탄 · 카무로 · 버드나무로 차례로 바뀐다", fire(x, y) { grand(x, y); } },
+    { id: "peony", ko: "모란", en: "peony", note: "꼬리 없이 둥글게 퍼지는 가장 흔한 탄", fire(x, y, V) {
+      const p = pick(COLORS);
+      sphere(180, V, (vx, vy) => star(x, y, vx, vy, { life: 1.2 + R() * 0.5, pal: p, dot: 1, b: 1.15 }));
+    } },
+    { id: "chrysanthemum", ko: "국화", en: "chrysanthemum", note: "별마다 불똥 꼬리가 남는다", fire(x, y, V) {
+      const p = R() < 0.6 ? GOLD : pick(COLORS);
+      sphere(200, V, (vx, vy) => star(x, y, vx, vy, { life: 1.8 + R() * 0.8, pal: p, spark: 1, b: 0.95, crackle: R() < 0.04 ? 0.8 + R() * 0.6 : 0 }));
+    } },
+    { id: "willow", ko: "버드나무", en: "willow", note: "오래 타는 금빛 별이 수양버들처럼 늘어진다", fire(x, y, V) {
+      sphere(130, V * 0.9, (vx, vy) => star(x, y, vx, vy, { life: 3.6 + R(), drag: 2.4, g: 190, persist: 0.92, b: 0.85, spark: 0.5, drop: R() < 0.5 ? 2.4 + R() * 1.2 : 0 }));
+    } },
+    { id: "kamuro", ko: "카무로", en: "kamuro", note: "빽빽한 금박이 반짝이며 왕관처럼 내려앉는다", fire(x, y, V) {
+      sphere(220, V * 0.9, (vx, vy) => star(x, y, vx, vy, { life: 2.6 + R() * 0.8, drag: 2.3, g: 85, persist: 0.7, spark: 1, w: 0.3 }));
+    } },
+    { id: "palm", ko: "야자수", en: "palm", rocket: "comet", note: "굵은 혜성 줄기 몇 개가 야자잎처럼 휜다", fire(x, y, V) {
+      const n = 9 + ((R() * 4) | 0), off = R() * 6.28;
+      for (let i = 0; i < n; i++) { const a = off + (i / n) * 6.28; star(x, y, Math.cos(a) * V * 1.05, Math.sin(a) * V * 0.95, { life: 2.2, drag: 1.6, g: 55, persist: 0.65, thick: 1, b: 1.7 }); }
+    } },
+    { id: "ring", ko: "고리", en: "ring", note: "별이 기울어진 고리 모양으로 정렬된다", fire(x, y, V) {
+      const p = pick(COLORS), rot = R() * Math.PI, tilt = 0.25 + R() * 0.6, c = Math.cos(rot), s = Math.sin(rot);
+      for (let i = 0; i < 90; i++) {
+        const a = (i / 90) * 6.28, ex = Math.cos(a) * V, ey = Math.sin(a) * V * tilt;
+        star(x, y, ex * c - ey * s, ex * s + ey * c, { life: 1.6, pal: p, dot: 1, b: 1.2, drag: 1.7 });
+      }
+      sphere(24, V * 0.3, (vx, vy) => star(x, y, vx, vy, { life: 1.1, pal: SILVER, dot: 1 }));
+    } },
+    { id: "crossette", ko: "크로세트", en: "crossette", note: "별 하나하나가 공중에서 넷으로 갈라져 십자를 그린다", fire(x, y, V) {
+      const p = R() < 0.5 ? GOLD : pick(COLORS);
+      for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.28 + R() * 0.2; star(x, y, Math.cos(a) * V * 0.75, Math.sin(a) * V * 0.75, { life: 1.2, split: 0.45 + R() * 0.15, pal: p, b: 1.2 }); }
+    } },
+    { id: "crackle", ko: "용알", en: "crackle", note: "퍼진 별이 타닥타닥 작은 섬광으로 터진다 (dragon eggs)", fire(x, y, V) {
+      sphere(130, V * 0.8, (vx, vy) => star(x, y, vx, vy, { life: 1.4, crackle: 0.55 + R() * 0.5, b: 0.8 }));
+    } },
+    { id: "strobe", ko: "스트로브", en: "strobe", note: "은빛 별이 제각각 깜빡이며 떠 있다", fire(x, y, V) {
+      sphere(150, V * 0.75, (vx, vy) => star(x, y, vx, vy, { life: 2.6 + R() * 0.6, drag: 2.4, g: 30, strobe: 20 + R() * 12, pal: WHITE, b: 1.2, dot: 1 }));
+    } },
+    { id: "horsetail", ko: "말꼬리", en: "horsetail", note: "약하게 터진 별이 폭포처럼 쏟아진다", fire(x, y, V) {
+      const n = Math.round(150 * Math.max(0.2, 1 - parts.length / MAX));
+      for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (R() - 0.5) * 2.6, s = V * 0.42 * (0.6 + R() * 0.6); star(x, y, Math.cos(a) * s, Math.sin(a) * s, { life: 2.8, drag: 1.2, g: 140, persist: 0.6, spark: 0.6, b: 0.85 }); }
+    } },
+    { id: "dahlia", ko: "달리아", en: "dahlia", note: "적고 굵은 별이 멀리 뻗는다", fire(x, y, V) {
+      const p = pick(COLORS);
+      sphere(60, V * 1.2, (vx, vy) => star(x, y, vx, vy, { life: 1.7, thick: 1, b: 1.6, pal: p }));
+    } },
+    { id: "pistil", ko: "꽃술", en: "pistil", note: "바깥 꽃잎 안에 다른 색의 작은 꽃술이 한 겹 더", fire(x, y, V) {
+      const a = pick(COLORS), b = a === SILVER ? GOLD : SILVER;
+      sphere(220, V, (vx, vy) => star(x, y, vx, vy, { life: 1.5 + R() * 0.4, pal: a, dot: 1, b: 1.1 }));
+      sphere(110, V * 0.42, (vx, vy) => star(x, y, vx, vy, { life: 1.4, pal: b, dot: 1, b: 1.2 }));
+    } },
+    { id: "spider", ko: "거미", en: "spider", note: "빠르고 가는 금빛 줄이 순식간에 뻗었다 꺼진다", fire(x, y, V) {
+      sphere(150, V * 1.6, (vx, vy) => star(x, y, vx, vy, { life: 0.9, drag: 1.2, g: 20, persist: 0.45, b: 0.9 }));
+    } },
+    { id: "fish", ko: "물고기", en: "fish", note: "별이 꼬리를 흔들며 헤엄치듯 흩어진다", fire(x, y, V) {
+      sphere(70, V * 0.6, (vx, vy) => star(x, y, vx, vy, { life: 2, wiggle: 140, pal: SILVER, b: 0.9, drag: 1.3, g: 25 }));
+    } },
+    { id: "salute", ko: "축포", en: "salute", rocket: "whistle", note: "별 대신 큰 섬광 하나", fire(x, y, V) {
+      flash(x, y, 7);
+      sphere(70, V * 0.5, (vx, vy) => star(x, y, vx, vy, { life: 0.35, pal: WHITE, dot: 1, b: 1.4 }));
+    } },
+    { id: "waterfall", ko: "다리 폭포", en: "niagara", ground: true, note: "다리 상판에서 금빛 불꽃이 강으로 쏟아진다", fire() { falls = clock + 7; } },
+  ];
+  const KEYS = "1234567890qwertyu";
+
+  const cap = document.getElementById("cap");
+  let capTimer = 0;
+  function caption(t) {
+    cap.textContent = `FIG. ${String(TYPES.indexOf(t) + 1).padStart(2, "0")} · ${t.ko} ${t.en} — ${t.note}`;
+    cap.classList.add("on");
+    clearTimeout(capTimer);
+    capTimer = setTimeout(() => cap.classList.remove("on"), 2600);
+  }
+
+  // 로켓 → 정점에서 해당 탄이 터진다
+  function launch(type, x, targetY, big = 1) {
+    if (type.ground) { type.fire(); caption(type); return; }
+    if (type.id === "grand") next = Math.max(next, clock + 9.5); // 한 발이 다 질 때까지 다른 탄을 쏘지 않는다
+    const y0 = deckY, tY = targetY ?? H * (0.16 + R() * 0.24), G = 260;
+    parts.push({ rocket: type, x, y: y0, px: x, py: y0, vx: type.id === "grand" ? 0 : (R() - 0.5) * 16, vy: -Math.sqrt(2 * G * Math.max(60, y0 - tY)), big, age: 0, life: 9 });
+  }
+  const randomType = () => TYPES[(R() * (TYPES.length - 1)) | 0];
+
+  // 지나간 길에 빛을 더한다. w는 흰빛 섞임, persist는 그 자리가 얼마나 오래 남는지.
+  function stamp(x0, y0, x1, y1, h, p, w, persist, thick) {
+    const c = PALS[p], wm = w > 1 ? 1 : w;
+    const cr = c[0] + (1 - c[0]) * wm, cg = c[1] + (0.97 - c[1]) * wm, cb = c[2] + (0.9 - c[2]) * wm;
+    const ax = x0 / Q, ay = y0 / Q, dx = x1 / Q - ax, dy = y1 / Q - ay;
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+    const base = h * GAIN;
+    for (let i = 1; i <= n; i++) {
+      const x = (ax + (dx * i) / n) | 0, y = (ay + (dy * i) / n) | 0;
+      if (x < 0 || x >= bw - 1 || y < 0 || y >= hzB) continue;
+      const k = y * bw + x, a = base * (0.45 + (0.55 * i) / n);
+      lr[k] += cr * a; lg[k] += cg * a; lb[k] += cb * a;
+      if (persist > ls[k]) ls[k] = persist;
+      if (thick) { lr[k + 1] += cr * a * 0.5; lg[k + 1] += cg * a * 0.5; lb[k + 1] += cb * a * 0.5; if (persist > ls[k + 1]) ls[k + 1] = persist; }
+    }
+    // 머리: 영상의 별처럼 밝은 점, 흰 별은 ✦ 반짝임
+    const hx = (x1 / Q) | 0, hy = (y1 / Q) | 0;
+    if (hx > 2 && hx < bw - 3 && hy > 2 && hy < hzB - 3) {
+      const k = hy * bw + hx, a = base * 1.2;
+      lr[k] += cr * a; lg[k] += cg * a; lb[k] += cb * a;
+      if (w > 0.5) {
+        const s1 = a * 0.45, s2 = a * 0.18;
+        for (const [o, s] of [[1, s1], [-1, s1], [bw, s1], [-bw, s1], [2, s2], [-2, s2], [2 * bw, s2], [-2 * bw, s2]]) { lr[k + o] += s; lg[k + o] += s * 0.97; lb[k + o] += s * 0.9; }
+      }
+    }
+  }
+
+  let falls = 0;
+  function step(dt) {
+    // 식기: 파랑 → 초록 → 빨강 순으로 빨리 빠져서, 꼬리가 흰빛 → 금빛 → 주황으로 변한다.
+    // 버드나무·카무로가 지나간 자리(persist)는 천천히 식는다.
+    const k1 = Math.pow(0.03, dt), k2 = Math.pow(0.03, dt * 0.16), ks = Math.pow(0.45, dt);
+    const eg = Math.pow(0.5, dt), eb = Math.pow(0.18, dt);
+    const n = bw * hzB;
+    for (let i = 0; i < n; i++) {
+      const r = lr[i];
+      if (r === 0 && lg[i] === 0) continue;
+      const s = ls[i], k = k1 + (k2 - k1) * s;
+      const nr = r * k, ng = lg[i] * k * eg, nb = lb[i] * k * eb;
+      if (nr + ng < 0.01) { lr[i] = 0; lg[i] = 0; lb[i] = 0; ls[i] = 0; continue; }
+      lr[i] = nr; lg[i] = ng; lb[i] = nb; ls[i] = s * ks;
+    }
+
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      c.x += c.dir * c.v * dt;
+      if (c.x < -12 || c.x > W + 12) cars[i] = newCar(c.dir);
+    }
+
+    if (clock < falls) {
+      const m = Math.round(W * 0.016);
+      for (let i = 0; i < m; i++) star(W * (0.06 + R() * 0.88), deckY + 2, (R() - 0.5) * 6, 8 + R() * 25, { life: 0.5 + R() * 0.4, g: 200, drag: 0.5, spark: 1, b: 0.5 });
+    }
+
+    for (let i = 0; i < parts.length; ) {
+      const p = parts[i];
+      p.age += dt; p.px = p.x; p.py = p.y;
+      let dead = false;
+      if (p.rocket) {
+        p.vy += 260 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        const t = p.rocket.rocket;
+        if (t === "comet") stamp(p.px, p.py, p.x, p.y, 0.6, GOLD, 0.2, 0.5, 1);
+        else if (t === "white") stamp(p.px, p.py, p.x, p.y, 0.75, WHITE, 0.6, 0.3, 0);
+        else if (t === "whistle") stamp(p.px, p.py, p.x, p.y, 0.25, SILVER, 0, 0, 0);
+        else {
+          stamp(p.px, p.py, p.x, p.y, 0.35 + R() * 0.3, GOLD, 0.3, 0, 0);
+          if (R() < 0.3) star(p.x, p.y, (R() - 0.5) * 24, 16 + R() * 24, { life: 0.4 + R() * 0.4, b: 0.5, drag: 2.6, g: 60 });
+        }
+        if (p.vy > -25) { p.rocket.fire(p.x, p.y, 240 * S * p.big); flash(p.x, p.y); caption(p.rocket); dead = true; }
+      } else {
+        const d = Math.exp(-p.drag * dt);
+        p.vx *= d; p.vy *= d; p.vy += p.g * S * dt;
+        let mx = p.vx, my = p.vy;
+        if (p.wiggle) { const m = Math.hypot(mx, my) || 1, w = Math.sin(p.age * 16 + p.ph) * p.wiggle * S; mx += (-p.vy / m) * w; my += (p.vx / m) * w; }
+        p.x += mx * dt; p.y += my * dt;
+        const f = p.age / p.life;
+        let h = p.b * (1 - f) * (1 - f * 0.4), w = p.w;
+        if (p.spark && f > 0.5) h *= 1 - p.spark + p.spark * (0.4 + R() * 1.1);
+        if (p.strobe) { if (Math.sin(p.age * p.strobe + p.ph) < 0.35) h = 0; else w = 1; }
+        if (h > 0) {
+          if (p.dot) stamp(p.x, p.y, p.x, p.y, h * 0.22, p.pal, w, p.persist, p.thick);
+          else stamp(p.px, p.py, p.x, p.y, h * 0.12, p.pal, w || (f > 0.7 ? 0.25 : 0), p.persist, p.thick);
+        }
+        if (p.drop && p.age > p.drop) {
+          star(p.x, p.y, p.vx * 0.3, p.vy * 0.25, { life: 1.6 + R() * 1.2, pal: WHITE, dot: 1, spark: 1, w: 0.9, b: 1.1, drag: 1.4, g: 26 });
+          dead = true;
+        } else if (p.split && p.age > p.split) {
+          const a0 = Math.atan2(p.vy, p.vx) + Math.PI / 4, v = 95 * S;
+          for (let j = 0; j < 4; j++) { const a = a0 + (j * Math.PI) / 2; star(p.x, p.y, p.vx * 0.3 + Math.cos(a) * v, p.vy * 0.3 + Math.sin(a) * v, { life: 0.8, pal: p.pal, b: 1.1, drag: 1.6 }); }
+          dead = true;
+        } else if (p.crackle && p.age > p.crackle) {
+          for (let j = 0; j < 6; j++) { const a = R() * 6.28, v = (40 + R() * 70) * S; star(p.x, p.y, Math.cos(a) * v, Math.sin(a) * v, { life: 0.15 + R() * 0.2, pal: WHITE, w: 1, b: 1.3, drag: 2.6, g: 20 }); }
+          dead = true;
+        } else if (p.age >= p.life) dead = true;
+      }
+      if (dead) { parts[i] = parts[parts.length - 1]; parts.pop(); } else i++;
+    }
+
+    for (let i = flashes.length - 1; i >= 0; i--) { flashes[i].age += dt; if (flashes[i].age > 0.3) flashes.splice(i, 1); }
+  }
+
+  // 빛 버퍼 → 그림. 강은 하늘 전체를 뒤집어 물 높이에 눌러 담고, 물결 줄무늬로 흔든다.
+  const at8 = (v) => LUT[v >= 15.99 ? 4095 : (v * 256) | 0];
+  let skyGlow = 0;
+  function render(t) {
+    u32.fill(0xff000000);
+    const n = bw * hzB;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const r = lr[i];
+      if (r === 0) continue;
+      sum += r;
+      u32[i] = 0xff000000 | (at8(lb[i]) << 16) | (at8(lg[i]) << 8) | at8(r);
+    }
+    skyGlow = Math.min(1, sum / (bw * hzB) * 18);
+    const water = bh - hzB, squash = (hzB - 1) / Math.max(1, water);
+    for (let y = hzB; y < bh; y++) {
+      const i = y - hzB, depth = i / Math.max(1, water);
+      const s0 = Math.max(0, Math.floor(hzB - 1 - (i + 1) * squash)), s1 = Math.max(0, Math.floor(hzB - 1 - i * squash)), sm = (s0 + s1) >> 1;
+      const ripple = 0.35 + 0.65 * Math.max(0, Math.sin(y * 1.9 + t * 3.1));
+      const fade = (0.9 - depth * 0.45) * ripple;
+      if (fade < 0.02) continue;
+      const wob = Math.sin(y * 0.7 + t * 2.2) * (1.5 + depth * 6);
+      for (let x = 0; x < bw; x++) {
+        let sx = (x + wob + Math.sin(x * 0.06 + t * 1.6 + y * 0.3) * (1 + depth * 4)) | 0;
+        if (sx < 0) sx = 0; else if (sx >= bw) sx = bw - 1;
+        let k = s0 * bw + sx, best = lr[k], kb = k;
+        k = sm * bw + sx; if (lr[k] > best) { best = lr[k]; kb = k; }
+        k = s1 * bw + sx; if (lr[k] > best) { best = lr[k]; kb = k; }
+        if (best === 0) continue;
+        u32[y * bw + x] = 0xff000000 | (at8(lb[kb] * fade) << 16) | (at8(lg[kb] * fade) << 8) | at8(best * fade);
+      }
+    }
+    fctx.putImageData(img, 0, 0);
+  }
+
+  function draw(t) {
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.drawImage(bg, 0, 0, W, H);
+    // 별
+    for (const [x, y, p, s, z] of stars) { ctx.fillStyle = `rgba(200,210,240,${0.15 + 0.35 * (0.5 + 0.5 * Math.sin(t * s + p))})`; ctx.fillRect(x, y, z, z); }
+    // 탑 꼭대기 항공 장애등
+    ctx.fillStyle = `rgba(255,60,50,${Math.sin(t * 3) > 0 ? 1 : 0.35})`;
+    for (const [x, y] of towers) ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+    // 차: 앞 차선은 전조등(흰빛)이 오른쪽으로, 뒤 차선은 후미등(빨강)이 왼쪽으로
+    for (const c of cars) {
+      if (c.dir > 0) { ctx.fillStyle = "rgba(255,246,220,0.95)"; ctx.fillRect(c.x, deckY - 3.5, 2.2, 1.4); ctx.fillStyle = "rgba(255,240,200,0.18)"; ctx.fillRect(c.x + 2, deckY - 3.5, 9, 1.4); }
+      else { ctx.fillStyle = "rgba(255,55,45,0.9)"; ctx.fillRect(c.x, deckY - 5.5, 2, 1.2); }
+    }
+    // 강 불빛 반짝임
+    for (const [x, y, col, a, p, s] of glints) { ctx.fillStyle = `rgba(${col},${a * (0.6 + 0.9 * Math.max(0, Math.sin(t * s + p)))})`; ctx.fillRect(x - 0.3, y - 0.3, 1.9, 1.6); }
+
+    render(t);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fw, 0, 0, W, H);
+    // 번짐 두 겹: 가까운 빛무리와 넓은 빛무리
+    g1x.globalCompositeOperation = "copy"; g1x.filter = "blur(2px)"; g1x.drawImage(fw, 0, 0, g1.width, g1.height); g1x.filter = "none";
+    g2x.globalCompositeOperation = "copy"; g2x.filter = "blur(3px)"; g2x.drawImage(g1, 0, 0, g2.width, g2.height); g2x.filter = "none";
+    ctx.globalAlpha = 0.9; ctx.drawImage(g1, 0, 0, W, H);
+    ctx.globalAlpha = 0.75; ctx.drawImage(g2, 0, 0, W, H);
+    // 터지는 순간의 섬광
+    for (const f of flashes) {
+      const r = (18 + f.size * 14) * S * (0.6 + f.age * 2.5), a = (1 - f.age / 0.3) * 0.8;
+      const gr = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      gr.addColorStop(0, `rgba(255,248,230,${a})`); gr.addColorStop(0.3, `rgba(255,220,160,${a * 0.35})`); gr.addColorStop(1, "rgba(255,200,120,0)");
+      ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.fillRect(f.x - r, f.y - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  // ---------- 쇼 진행 ----------
+  let last = performance.now(), clock = 0, next = 0.6, paused = false;
+  const queue = []; // [시각, 할 일]
+  const at = (dt, fn) => queue.push([clock + dt, fn]);
+  const byId = (id) => TYPES.find((t) => t.id === id);
+
+  function tick(dt) {
+    clock += dt;
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i][0] <= clock) { const fn = queue[i][1]; queue.splice(i, 1); fn(); }
+    if (clock > next && !queue.length) {
+      launch(randomType(), W * (0.18 + R() * 0.64), undefined, 0.8 + R() * 0.5);
+      next = clock + (reduced ? 3.5 : 1.1 + R() * 1.8);
+    }
+    step(dt);
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!paused) tick(dt);
+    draw(clock);
+    requestAnimationFrame(frame);
+  }
+
+  function finale() {
+    if (queue.length) return;
+    const X = (f) => W * f;
+    at(0, () => launch(byId("waterfall")));
+    [0.15, 0.32, 0.5, 0.68, 0.85].forEach((f, i) => at(0.2 + i * 0.18, () => launch(byId("kamuro"), X(f), H * 0.24, 0.9)));
+    at(1.8, () => launch(byId("ring"), X(0.3), H * 0.22)); at(1.9, () => launch(byId("ring"), X(0.7), H * 0.22));
+    at(2.1, () => launch(byId("crossette"), X(0.5), H * 0.18));
+    [0.2, 0.5, 0.8].forEach((f, i) => at(2.8 + i * 0.15, () => launch(byId("palm"), X(f), H * 0.27)));
+    for (let i = 0; i < 9; i++) at(3.8 + i * 0.16, () => launch(randomType(), X(0.12 + R() * 0.76), undefined, 0.8));
+    [0.2, 0.4, 0.6, 0.8].forEach((f, i) => at(5.6 + i * 0.12, () => launch(byId("willow"), X(f), H * 0.18)));
+    at(6.8, () => launch(byId("crackle"), X(0.35))); at(6.9, () => launch(byId("crackle"), X(0.65)));
+    at(7.1, () => launch(byId("strobe"), X(0.5), H * 0.16));
+    at(8.0, () => launch(byId("grand"), X(0.5), H * 0.36));
+    at(8.1, () => launch(byId("pistil"), X(0.22), H * 0.28)); at(8.2, () => launch(byId("pistil"), X(0.78), H * 0.28));
+    [0.3, 0.5, 0.7].forEach((f, i) => at(15.5 + i * 0.2, () => launch(byId("salute"), X(f), H * 0.14)));
+    next = clock + 17.5;
+  }
+
+  // 메뉴
+  const menu = document.getElementById("menu");
+  TYPES.forEach((t, i) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.innerHTML = `<kbd>${KEYS[i]}</kbd>${t.ko} <span>${t.en}</span>`;
+    b.title = t.note;
+    b.addEventListener("click", () => { launch(t, W * (0.25 + R() * 0.5)); next = Math.max(next, clock + 2.5); });
+    li.appendChild(b); menu.appendChild(li);
+  });
+
+  // 크기가 바뀌면 버퍼만 다시 만든다. 떠 있는 입자는 CSS 픽셀 좌표라 그대로 이어서 탄다.
+  let rz = 0;
+  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(resize, 120); });
+  canvas.addEventListener("pointerdown", (e) => { launch(randomType(), e.clientX, Math.min(e.clientY, deckY - 120), 1.1); next = Math.max(next, clock + 2.5); });
+  addEventListener("keydown", (e) => {
+    if (e.code === "Space") { e.preventDefault(); finale(); return; }
+    if (e.key === "p") { paused = !paused; return; }
+    const i = KEYS.indexOf(e.key.toLowerCase());
+    if (i >= 0 && !e.metaKey && !e.ctrlKey && !e.altKey) { launch(TYPES[i], W * (0.25 + R() * 0.5)); next = Math.max(next, clock + 2.5); }
+  });
+
+  resize();
+  // 확인용: ?type=willow 그 종류부터 · ?t=2.5 그 시점까지 미리 돌림 · ?finale 피날레부터 · ?bench 프레임 시간 기록
+  const qs = new URLSearchParams(location.search);
+  if (qs.has("finale")) finale();
+  else launch(byId(qs.get("type")) ?? byId("grand"), W * 0.5, H * 0.36, 1.2);
+  const pre = Number(qs.get("t")) || 0;
+  let worst = 0, sum = 0;
+  for (let i = 0; i < pre * 60; i++) {
+    const a = performance.now();
+    tick(1 / 60);
+    if (qs.has("bench")) { draw(clock); const d = performance.now() - a; sum += d; worst = Math.max(worst, d); }
+  }
+  if (qs.has("bench")) document.title = `avg ${(sum / (pre * 60)).toFixed(1)}ms worst ${worst.toFixed(1)}ms parts ${parts.length}`;
+  last = performance.now();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

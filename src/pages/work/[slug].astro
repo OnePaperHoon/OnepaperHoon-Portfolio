@@ -68,7 +68,7 @@ const builtAt = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", mon
         {data.cover ? (
           <div class="browser">
             <div class="browser__bar"><i></i><i></i><i></i><span>{data.links.live?.replace("https://", "")}</span></div>
-            <img src={data.cover} alt={`${data.title} 실제 화면`} />
+            <img src={data.cover} alt={`${data.title} 실제 화면`} transition:name={`cover-${entry.id}`} />
           </div>
         ) : data.terminal && <pre class="terminal-cover" style={`--tint:${data.tint}`} data-typed>{data.terminal.join("\n")}</pre>}
       </div>
@@ -96,7 +96,7 @@ const builtAt = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", mon
       </section>
     )}
     <nav class="shell pager" aria-label="다른 작업">
-      <a href={`/work/${previous.id}`}><span>← 이전</span><strong>{previous.data.title}</strong></a>
+      <a href={`/work/${previous.id}`} data-dir="back"><span>← 이전</span><strong>{previous.data.title}</strong></a>
       <a href={`/work/${next.id}`}><span>다음 →</span><strong>{next.data.title}</strong></a>
     </nav>
   </div>

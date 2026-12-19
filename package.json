@@ -23,6 +23,7 @@
   "dependencies": {
     "@astrojs/rss": "^4.0.19",
     "@astrojs/sitemap": "^3.7.4",
+    "@lucasmarkes/hairline": "0.5.1",
     "astro": "^7.3.3",
     "three": "^0.186.0"
   },

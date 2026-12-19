@@ -70,7 +70,7 @@ const formatDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-
       </section>
     )}
     <nav class="shell pager" aria-label="다른 기록">
-      {older ? <a href={`/notes/${older.id}`}><span>← 이전 기록</span><strong>{older.data.title}</strong></a> : <a href="/notes"><span>← 전체 기록</span><strong>짧은 기록</strong></a>}
+      {older ? <a href={`/notes/${older.id}`} data-dir="back"><span>← 이전 기록</span><strong>{older.data.title}</strong></a> : <a href="/notes" data-dir="back"><span>← 전체 기록</span><strong>짧은 기록</strong></a>}
       {newer ? <a href={`/notes/${newer.id}`}><span>다음 기록 →</span><strong>{newer.data.title}</strong></a> : <a href="/notes"><span>전체 기록 →</span><strong>짧은 기록</strong></a>}
     </nav>
   </div>
