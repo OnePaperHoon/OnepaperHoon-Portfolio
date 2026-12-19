@@ -6,7 +6,7 @@ summary: 수도권 건물 320만 동과 지형, 도로, 지하철 24개 노선�
 paper: 도시는 지도 위의 점이 아니라, 지금 이 순간 움직이고 있는 것들의 합이다.
 status: live
 role: 기획 · 데이터 파이프라인 · 3D 렌더링 · 서버 수집기
-timeline: 2026.12
+timeline: "2026.12"
 stack: [Three.js, TypeScript, Vite, Python, Blender, systemd]
 links:
   live: https://onepaperhoon.com/lab/trace/
