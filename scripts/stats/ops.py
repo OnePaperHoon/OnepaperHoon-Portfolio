@@ -2,7 +2,9 @@
 """서버 한 대에 올린 서비스들의 운영 상태를 모아 /opt/stats/work/ops.json 으로 쓴다. 5분마다 cron.
 
 - 서비스마다 공개 주소 점검(상태 코드·응답 시간·내용), TLS 만료일, 최근 24시간 Caddy 로그(요청·5xx·p95), 컨테이너 상태
-- 서버 디스크·메모리·부하, 정기 작업(백업·수집·통계)이 제때 돌았는지
+- Contabo VPS 두 대: 이 서버는 직접, keyword-hub 는 전용 키로 ops-report(scripts/stats/ops-report.py)를 불러 자원·컨테이너를 받는다
+- Contabo 상태 페이지의 장애·점검 공지(30분 캐시). 도쿄·전 지역 공지는 맨 위 알림으로
+- 정기 작업(백업·수집·통계)이 제때 돌았는지
 - FeedLine DB 에서 수집 실패 소스, 24시간 저장 글, AI 분석 스위치, 알림 설정 여부
 - 점검 이력은 ops-history.jsonl 에 7일치만 남겨 가동률을 계산한다
 
@@ -46,6 +48,17 @@ SERVICES = [
     {"id": "sobok", "name": "소복", "kind": "FastAPI · 기상 수집", "url": "https://sobok.onepaperhoon.com/api/health", "home": "https://sobok.onepaperhoon.com/", "host": "sobok.onepaperhoon.com", "log": "sobok.onepaperhoon.com.log", "containers": ["sobok-web-1"], "content": sobok_content},
     {"id": "knowmesh", "name": "Knowmesh", "kind": "Next.js · Postgres · Caddy", "url": "https://knowmesh.wiki/", "host": "knowmesh.wiki", "log": "access.log", "containers": ["knowmesh-web-1", "knowmesh-postgres-1", "knowmesh-caddy-1"]},
 ]
+
+
+# Contabo VPS 두 대. 이 스크립트가 도는 개발 서버는 직접 재고, keyword-hub 는 전용 키로 ops-report 만 부른다.
+VPS = [
+    {"id": "vps:dev", "name": "Dev Server", "vmi": "vmi3611134", "ip": "84.247.156.126", "region": "Tokyo", "roles": "onepaperhoon · FeedLine · 소복 · Knowmesh", "local": True},
+    {"id": "vps:keyword-hub", "name": "keyword-hub", "vmi": "vmi3545684", "ip": "5.104.82.212", "region": "Tokyo", "roles": "keyword-hub.com", "url": "https://keyword-hub.com/", "key": "/opt/stats/keys/keyword-hub"},
+]
+CONTABO_STATUS = "https://contabo-status.com/"
+CONTABO_CACHE = f"{WORK}/contabo-status.json"
+# 우리 VPS(도쿄)에 닿을 수 있는 공지: 지역이 아시아·일본이거나 전 지역
+CONTABO_OURS = re.compile(r"\b(global|all (regions|locations|data ?cent(er|re)s)|worldwide|asia|apac|japan|tokyo|jpn)\b", re.I)
 
 
 def worst(*levels):
@@ -186,6 +199,132 @@ def host_stats():
     }
 
 
+def tcp_ms(ip, port=22):
+    started = time.time()
+    try:
+        with socket.create_connection((ip, port), timeout=6):
+            return round((time.time() - started) * 1000)
+    except Exception:
+        return None
+
+
+def resource_issues(h):
+    out = []
+    if h["disk_used"] / h["disk_total"] > 0.85:
+        out.append(("warn", f"디스크 {h['disk_used'] / h['disk_total'] * 100:.0f}% 사용"))
+    if h["mem_used"] / h["mem_total"] > 0.9:
+        out.append(("warn", "메모리 90% 넘게 사용"))
+    if h["load"][1] > h["cpus"] * 1.5:
+        out.append(("warn", f"5분 부하 {h['load'][1]:.1f} (코어 {h['cpus']}개)"))
+    return out
+
+
+def vps_check(v, boxes):
+    """VPS 한 대의 도달 여부·자원·컨테이너. 점검 결과는 서비스와 같은 모양(level, ms, note)으로 이력에 남긴다."""
+    issues, cons, h = [], [], None
+    if v.get("local"):
+        h = host_stats()
+        cons = [{"name": n, **c} for n, c in sorted(boxes.items())]
+        chk = {"level": "ok", "code": 0, "ms": 0, "note": "이 점검기가 도는 서버"}
+    else:
+        ms = tcp_ms(v["ip"])
+        chk = {"level": "ok" if ms is not None else "down", "code": 0, "ms": ms or 0, "note": f"SSH 포트 {ms}ms" if ms is not None else "SSH 포트 응답 없음"}
+        if ms is None:
+            issues.append(("down", "서버에 닿지 않음 (SSH 포트)"))
+        else:
+            try:
+                res = subprocess.run(
+                    ["ssh", "-i", v["key"], "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", f"root@{v['ip']}"],
+                    capture_output=True, text=True, timeout=30,
+                )
+                rep = json.loads(res.stdout)
+                h, cons = rep["host"], rep["containers"]
+            except Exception as e:
+                issues.append(("warn", f"상태 보고를 받지 못함 ({type(e).__name__})"))
+    if h:
+        issues += resource_issues(h)
+    for c in cons:
+        if c["state"] == "exited" and c.get("exit_code") == 0:
+            continue  # 마이그레이션처럼 한 번 돌고 정상 종료한 컨테이너
+        if c["state"] != "running":
+            issues.append(("down", f"컨테이너 {c['name']} {c['state']}"))
+        elif c.get("health") == "unhealthy":
+            issues.append(("warn", f"컨테이너 {c['name']} unhealthy"))
+    site = None
+    if v.get("url"):
+        site = check_http({"url": v["url"]})
+        site["tls_days"] = tls_days(v["url"].split("/")[2])
+        if site["level"] == "down":
+            issues.append(("down", f"{v['url'].split('/')[2]} 응답 없음 ({site['note']})"))
+        if site["tls_days"] is not None and site["tls_days"] < 14:
+            issues.append(("warn" if site["tls_days"] >= 3 else "down", f"TLS 인증서 {site['tls_days']}일 남음"))
+    return chk, {"host": h, "containers": cons, "site": site, "issues": issues}
+
+
+def contabo_notices():
+    """Contabo 상태 페이지(장애·진행 중·예정·끝난 점검)를 30분마다 한 번 읽어 캐시한다."""
+    cached = None
+    if os.path.exists(CONTABO_CACHE):
+        try:
+            cached = json.load(open(CONTABO_CACHE, encoding="utf-8"))
+        except Exception:
+            cached = None
+    if cached and NOW - cached.get("fetched", 0) < 1800:
+        return cached
+    try:
+        req = urllib.request.Request(CONTABO_STATUS, headers={"User-Agent": "Mozilla/5.0 (compatible; onepaperhoon-ops/1.0)"})
+        with urllib.request.urlopen(req, timeout=15) as res:
+            page = res.read(3_000_000).decode("utf-8", "replace")
+        kinds = {"interruption": "장애", "running": "진행 중 점검", "scheduled": "예정 점검", "finished": "끝난 점검"}
+        items = []
+        for key in kinds:
+            m = re.search(rf'<div id="tab_area_{key}"(.*?)(?=<div id="tab_area_|<div class="footer")', page, re.S)
+            if not m:
+                raise ValueError(f"tab {key} missing")
+            for it in re.finditer(r'<div id="(\d+)" class="content_inner_head">(.*?)</div>\s*<div class="content_inner_body">(.*?)</div>', m.group(1), re.S):
+                head = html_text(it.group(2))
+                d = re.match(r"(\d\d\.\d\d\.\d{4} \d\d:\d\d [ap]m) \(UTC([+-]\d+)\)\s*(.*)", head)
+                ts, title = None, head
+                if d:
+                    tz = datetime.timezone(datetime.timedelta(hours=int(d.group(2))))
+                    ts = datetime.datetime.strptime(d.group(1), "%d.%m.%Y %I:%M %p").replace(tzinfo=tz).timestamp()
+                    title = d.group(3)
+                body = html_text(it.group(3))
+                items.append({"id": it.group(1), "kind": key, "kind_ko": kinds[key], "ts": ts, "title": title,
+                              "summary": body[:260] + ("…" if len(body) > 260 else ""), "ours": bool(CONTABO_OURS.search(title + " " + body))})
+        items.sort(key=lambda x: -(x["ts"] or 0))
+        doc = {"fetched": NOW, "items": items[:12], "error": None}
+    except Exception as e:
+        doc = {**(cached or {"items": []}), "fetched": NOW, "error": type(e).__name__}
+    tmp = CONTABO_CACHE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False)
+    os.replace(tmp, CONTABO_CACHE)
+    return doc
+
+
+def html_text(s):
+    import html as _html
+    s = re.sub(r"<br\s*/?>", "\n", s)
+    s = re.sub(r"<[^>]+>", " ", s)
+    return re.sub(r"\s+", " ", _html.unescape(s)).strip()
+
+
+def contabo_issues(doc):
+    """우리 지역(도쿄)·전 지역에 걸린 장애는 72시간, 진행 중·예정 점검은 있는 동안 맨 위 알림에 올린다."""
+    out = []
+    for x in doc.get("items", []):
+        if not x["ours"]:
+            continue
+        if x["kind"] == "interruption" and x["ts"] and NOW - x["ts"] < 3 * DAY:
+            out.append(("warn", f"Contabo 장애 공지: {x['title']}"))
+        elif x["kind"] in ("running", "scheduled"):
+            out.append(("warn", f"Contabo {x['kind_ko']}: {x['title']}"))
+    if doc.get("error"):
+        out.append(("warn", f"Contabo 상태 페이지를 읽지 못함 ({doc['error']})"))
+    return out
+
+
 def newest(pattern):
     files = glob.glob(pattern)
     return max((os.path.getmtime(f) for f in files), default=None)
@@ -278,6 +417,9 @@ def main():
     boxes = containers()
     feed = feedline_db()
     checks = {s["id"]: check_http(s) for s in SERVICES}
+    vps_extra = {}
+    for v in VPS:
+        checks[v["id"]], vps_extra[v["id"]] = vps_check(v, boxes)
     hist = history_update(checks)
     services = []
     for s in SERVICES:
@@ -319,21 +461,28 @@ def main():
             "uptime_24h": uptime(hist, s["id"], DAY), "uptime_7d": uptime(hist, s["id"], 7 * DAY),
             "spark": [[r["t"], *r["s"][s["id"]]] for r in hist if s["id"] in r.get("s", {}) and r["t"] >= NOW - DAY],
         })
-    host = host_stats()
     job_rows = jobs(feed)
-    host_issues = []
-    if host["disk_used"] / host["disk_total"] > 0.85:
-        host_issues.append({"level": "warn", "text": f"디스크 {host['disk_used'] / host['disk_total'] * 100:.0f}% 사용"})
-    if host["mem_used"] / host["mem_total"] > 0.9:
-        host_issues.append({"level": "warn", "text": "메모리 90% 넘게 사용"})
-    if host["load"][1] > host["cpus"] * 1.5:
-        host_issues.append({"level": "warn", "text": f"5분 부하 {host['load'][1]:.1f} (코어 {host['cpus']}개)"})
-    doc = {"generated": NOW, "services": services, "host": host, "host_issues": host_issues, "jobs": job_rows, "feedline": feed}
+    vps = []
+    for v in VPS:
+        extra = vps_extra[v["id"]]
+        issues = extra["issues"]
+        vps.append({
+            "id": v["id"], "name": v["name"], "vmi": v["vmi"], "ip": v["ip"], "region": v["region"], "roles": v["roles"], "url": v.get("url"),
+            "level": worst(*[lvl for lvl, _ in issues]) if issues else "ok",
+            "check": checks[v["id"]], "host": extra["host"], "containers": extra["containers"], "site": extra["site"],
+            "issues": [{"level": l, "text": t} for l, t in issues],
+            "uptime_24h": uptime(hist, v["id"], DAY), "uptime_7d": uptime(hist, v["id"], 7 * DAY),
+            "spark": [[r["t"], *r["s"][v["id"]]] for r in hist if v["id"] in r.get("s", {}) and r["t"] >= NOW - DAY],
+        })
+    contabo = contabo_notices()
+    contabo["issues"] = [{"level": l, "text": t} for l, t in contabo_issues(contabo)]
+    host = next((x["host"] for x in vps if x["id"] == "vps:dev"), None) or host_stats()
+    doc = {"generated": NOW, "services": services, "host": host, "host_issues": [], "vps": vps, "contabo": contabo, "jobs": job_rows, "feedline": feed}
     tmp = OUT + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False)
     os.replace(tmp, OUT)
-    bad = [s["name"] for s in services if s["level"] != "ok"]
+    bad = [s["name"] for s in services + vps if s["level"] != "ok"] + (["Contabo"] if contabo["issues"] else [])
     print(f"ops {datetime.datetime.now().isoformat(timespec='seconds')}: {len(services)} services, needs attention: {', '.join(bad) or 'none'}")
 
 

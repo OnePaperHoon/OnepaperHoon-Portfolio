@@ -138,7 +138,7 @@ def svc_card(s):
     issues = "".join(f'<li class="is-{esc(i["level"])}">{esc(i["text"])}</li>' for i in s.get("issues", []))
     errs = "".join(f"<li><code>{esc(k)}</code> × {v}</li>" for k, v in (logs.get("errors") or []))
     cons = " · ".join(
-        f'<span class="con con--{"ok" if c["state"] == "running" and c.get("health") != "unhealthy" else "bad"}" title="{esc(c.get("image", ""))} · 재시작 {c.get("restarts", 0)}회 · 시작 {when(c.get("started"))}">{esc(c["name"])}</span>'
+        f'<span class="con con--{"ok" if (c["state"] == "running" and c.get("health") != "unhealthy") or (c["state"] == "exited" and c.get("exit_code") == 0) else "bad"}" title="{esc(c.get("image", ""))} · 재시작 {c.get("restarts", 0)}회 · 시작 {when(c.get("started"))}">{esc(c["name"])}</span>'
         for c in s.get("containers", [])
     )
     return f"""<article class="paper svc svc--{esc(s['level'])}">
@@ -156,12 +156,70 @@ def meter(label, used, total, sub):
     ratio = used / total if total else 0
     return f'<li><span class="meter__label">{label}</span><span class="bars__track"><i style="width:{ratio * 100:.1f}%"></i></span><span class="meter__num">{ratio * 100:.0f}%<small>{sub}</small></span></li>'
 
+def con_list(cons):
+    return " · ".join(
+        f'<span class="con con--{"ok" if (c["state"] == "running" and c.get("health") != "unhealthy") or (c["state"] == "exited" and c.get("exit_code") == 0) else "bad"}" title="{esc(c.get("image", ""))} · 재시작 {c.get("restarts", 0)}회 · 시작 {when(c.get("started"))}">{esc(c["name"])}</span>'
+        for c in cons
+    )
+
+def vps_card(v):
+    h = v.get("host")
+    site = v.get("site")
+    local = v["id"] == "vps:dev"
+    if h:
+        load_sub = "{:.2f} · 코어 {}".format(h["load"][1], h["cpus"])
+        meters = (
+            '<ol class="bars meters">'
+            + meter("디스크", h["disk_used"], h["disk_total"], gb(h["disk_used"]) + " / " + gb(h["disk_total"]))
+            + meter("메모리", h["mem_used"], h["mem_total"], gb(h["mem_used"]) + " / " + gb(h["mem_total"]))
+            + meter("부하 5분", h["load"][1], h["cpus"], load_sub)
+            + "</ol>"
+        )
+    else:
+        meters = '<p class="empty">자원 보고를 받지 못했습니다.</p>'
+    facts = [("지역", v["region"]), ("가동", f'{h["uptime_days"]}일' if h else "—")]
+    if not local:
+        facts += [("닿음 24시간", pct(v.get("uptime_24h"))), ("닿음 7일", pct(v.get("uptime_7d")))]
+    if site:
+        facts += [("사이트 응답", f'{site["ms"]}ms' if site["level"] != "down" else site["note"]), ("인증서", f'{site["tls_days"]}일 남음' if site.get("tls_days") is not None else "확인 실패")]
+    issues = "".join(f'<li class="is-{esc(i["level"])}">{esc(i["text"])}</li>' for i in v.get("issues", []))
+    cons = con_list(v.get("containers", []))
+    return f"""<article class="paper svc svc--{esc(v['level'])}">
+ <p class="paper__label">Contabo VPS · {esc(v['vmi'])}<small>{LEVEL_KO[v['level']]}</small></p>
+ <h3 class="paper__title">{f'<a href="{esc(v["url"])}" target="_blank" rel="noreferrer">{esc(v["name"])}</a>' if v.get("url") else esc(v["name"])}</h3>
+ <p class="svc__note">{esc(v['ip'])} · {esc(v['roles'])}</p>
+ {'' if local else strip(v.get('spark', []))}
+ {meters}
+ <dl class="svc__facts">{"".join(f"<div><dt>{esc(k)}</dt><dd>{esc(x)}</dd></div>" for k, x in facts)}</dl>
+ {f'<ul class="svc__issues">{issues}</ul>' if issues else ''}
+ {f'<p class="svc__cons">{cons}</p>' if cons else ''}
+</article>"""
+
+def contabo_card(c):
+    items = c.get("items", [])
+    rows = "".join(
+        f'<li class="{"is-ours" if x["ours"] else "is-other"}"><p class="notice__meta"><b>{esc(x["kind_ko"])}</b> · {esc(when(x["ts"]))} · {"도쿄·전 지역" if x["ours"] else "다른 지역"}</p>'
+        f'<a href="https://contabo-status.com/#{esc(x["id"])}" target="_blank" rel="noreferrer">{esc(x["title"])}</a><p class="notice__sum">{esc(x["summary"])}</p></li>'
+        for x in items
+    ) or '<li><p class="notice__sum">올라온 공지가 없습니다.</p></li>'
+    state = f'읽기 실패 ({esc(c["error"])}) · 지난 결과' if c.get("error") else f'{ago(c.get("fetched"))} 확인'
+    return f"""<section class="paper paper--wide notices">
+ <p class="paper__label">contabo-status.com<small>{state}</small></p>
+ <h3 class="paper__title">Contabo 공지</h3>
+ <p class="svc__note">장애·점검 공지. 도쿄나 전 지역에 걸린 것만 진하게, 맨 위 알림에도 올립니다.</p>
+ <ul class="notice-list">{rows}</ul>
+</section>"""
+
 ops_html = ""
 ops_head = ""
 if ops:
     services = ops.get("services", [])
+    vps = ops.get("vps", [])
+    contabo = ops.get("contabo")
     issues = [(s["name"], i) for s in services for i in s.get("issues", [])]
     issues += [("서버", i) for i in ops.get("host_issues", [])]
+    issues += [(v["name"], i) for v in vps for i in v.get("issues", [])]
+    issues += [("Contabo", i) for i in (contabo or {}).get("issues", [])]
     issues += [("정기 작업", {"level": j["level"], "text": f'{j["name"]} — {ago(j["last"]) if j["last"] else j["note"]}'}) for j in ops.get("jobs", []) if j["level"] != "ok"]
     issues.sort(key=lambda x: {"down": 0, "warn": 1}.get(x[1]["level"], 2))
     downs = sum(1 for _, i in issues if i["level"] == "down")
@@ -195,22 +253,35 @@ if ops:
    <p class="svc__sub">연속 실패 중인 소스</p>
    <ul class="alerts alerts--plain">{fail_rows}</ul>
   </section>"""
-    ops_head = f"""<p class="eyebrow eyebrow--accent">Ops · 서버 한 대, 서비스 {len(services)}개</p>
+    if vps:
+        contabo_html = (
+            '<section class="shell section"><div class="section__head"><h2>Contabo.</h2>'
+            f"<p>VPS {len(vps)}대 · 막대 = 5분마다 SSH 포트에 닿았는지, 최근 24시간</p></div>"
+            f'<div class="grid grid--svc">{"".join(vps_card(v) for v in vps)}</div>{contabo_card(contabo) if contabo else ""}</section>'
+        )
+        host_html = ""
+    else:  # 예전 ops.json (VPS 목록 없음)
+        contabo_html = ""
+        host_html = (
+            f'<section class="paper"><p class="paper__label">Host<small>코어 {h["cpus"]}개</small></p><h3 class="paper__title">자원</h3>'
+            '<ol class="bars meters">'
+            + meter("디스크", h["disk_used"], h["disk_total"], gb(h["disk_used"]) + " / " + gb(h["disk_total"]))
+            + meter("메모리", h["mem_used"], h["mem_total"], gb(h["mem_used"]) + " / " + gb(h["mem_total"]))
+            + "</ol></section>"
+        )
+    ops_head = f"""<p class="eyebrow eyebrow--accent">Ops · Contabo VPS {max(1, len(vps))}대, 서비스 {len(services)}개</p>
   <h1 class="headline" style="margin-top:14px">{esc(title)}</h1>
-  <p class="lede">5분마다 공개 주소, 인증서, 컨테이너, 접근 로그, 정기 작업을 점검합니다. 마지막 점검 {checked}.</p>
+  <p class="lede">5분마다 공개 주소, 인증서, 컨테이너, 접근 로그, 서버 자원, 정기 작업을 점검하고 Contabo 공지를 확인합니다. 마지막 점검 {checked}.</p>
   {f'<ul class="alerts">{alert_list}</ul>' if issues else ''}"""
     ops_html = f"""<section class="shell section">
   <div class="section__head"><h2>서비스.</h2><p>막대 한 칸 = 5분 점검 한 번, 최근 24시간. 주황은 응답 없음</p></div>
   <div class="grid grid--svc">{"".join(svc_card(s) for s in services)}</div>
  </section>
+ {contabo_html}
  <section class="shell section">
-  <div class="section__head"><h2>서버와 정기 작업.</h2><p>Contabo VPS 한 대 · 가동 {h["uptime_days"]}일</p></div>
+  <div class="section__head"><h2>정기 작업.</h2><p>개발 서버 cron · 컨테이너</p></div>
   <div class="grid">
-   <section class="paper">
-    <p class="paper__label">Host<small>코어 {h["cpus"]}개</small></p>
-    <h3 class="paper__title">자원</h3>
-    <ol class="bars meters">{meter("디스크", h["disk_used"], h["disk_total"], gb(h["disk_used"]) + " / " + gb(h["disk_total"]))}{meter("메모리", h["mem_used"], h["mem_total"], gb(h["mem_used"]) + " / " + gb(h["mem_total"]))}{meter("부하 5분", h["load"][1], h["cpus"], f'{h["load"][1]:.2f}')}</ol>
-   </section>
+   {host_html}
    <section class="paper paper--wide">
     <p class="paper__label">Jobs<small>허용 간격을 넘기면 주황</small></p>
     <h3 class="paper__title">정기 작업</h3>
@@ -327,6 +398,10 @@ a{{color:inherit}}h1,h2,h3,p{{margin:0}}::selection{{background:var(--accent);co
 .svc__sub{{margin-top:20px;font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}}
 .meters li{{grid-template-columns:5.5em minmax(0,1fr) 128px}}.meter__label{{font-weight:700;font-size:.9rem}}.meter__num{{text-align:right;font-family:var(--display);font-weight:800;font-size:.95rem;letter-spacing:-.04em}}.meter__num small{{display:block;color:var(--muted);font-family:var(--sans);font-weight:500;font-size:.74rem;letter-spacing:0}}
 .jobs{{width:100%;margin-top:12px;border-collapse:collapse;font-size:.9rem}}.jobs th,.jobs td{{padding:9px 8px 9px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:baseline}}.jobs th{{font-weight:800}}.jobs th::before{{content:"● ";color:var(--ok)}}.jobs tr.is-warn th::before{{color:var(--warn)}}.jobs td:nth-child(2){{white-space:nowrap;font-variant-numeric:tabular-nums}}.jobs td:last-child{{color:var(--muted);font-size:.84rem}}
+.svc .meters{{margin-top:18px}}
+.notices{{margin-top:14px}}.notice-list{{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:0}}.notice-list li{{padding:14px 0;border-top:1px solid var(--line)}}
+.notice-list a{{font-weight:800;letter-spacing:-.02em;text-decoration:none}}.notice-list a:hover{{text-decoration:underline}}.notice__meta{{font-size:.76rem;color:var(--muted)}}.notice__meta b{{color:var(--ink)}}
+.notice-list li.is-ours .notice__meta b::before{{content:"● ";color:var(--warn)}}.notice-list li.is-other{{opacity:.55}}.notice__sum{{margin-top:4px;color:var(--muted);font-size:.86rem;line-height:1.55}}
 .divider{{margin-top:clamp(30px,5vw,60px);padding-top:clamp(30px,5vw,60px);border-top:1.5px solid var(--ink)}}
 @media(max-width:560px){{.svc__facts{{grid-template-columns:repeat(2,minmax(0,1fr))}}.grid--svc{{grid-template-columns:minmax(0,1fr)}}.alerts li{{grid-template-columns:10px minmax(0,1fr)}}.alerts li span{{grid-column:2}}}}
 </style></head><body>
