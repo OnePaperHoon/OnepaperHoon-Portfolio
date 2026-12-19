@@ -4,6 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>fireworks · onepaperhoon lab</title>
+<link rel="icon" href="./logo.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="./apple-touch-icon.png" />
 <meta name="description" content="강 위의 불꽃놀이. 실제 연화 17종을 골라 쏘아 올릴 수 있습니다." />
 <style>
   html, body { margin: 0; height: 100%; background: #020308; overflow: hidden; }
@@ -11,7 +13,10 @@
   .mono { font: 12px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.03em; }
   .hud { position: fixed; left: 20px; bottom: 16px; z-index: 2; margin: 0; color: #8a7a5a; pointer-events: none; user-select: none; }
   .hud b { color: #e8c27a; font-weight: 500; }
-  .back { position: fixed; right: 20px; bottom: 16px; z-index: 2; color: #8a7a5a; text-decoration: none; }
+  .foot { position: fixed; right: 20px; bottom: 14px; z-index: 2; display: flex; align-items: center; gap: 14px; margin: 0; color: #8a7a5a; }
+  .brand { display: flex; align-items: center; gap: 8px; color: #c9a35f; user-select: none; }
+  .brand img { width: 20px; height: 20px; display: block; }
+  .back { color: #8a7a5a; text-decoration: none; }
   .back:hover { color: #e8c27a; }
   .menu { position: fixed; left: 14px; top: 14px; z-index: 2; display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
   .menu button { all: unset; cursor: pointer; display: block; padding: 1px 6px; color: #7d6f55; border-radius: 3px; white-space: nowrap; }
@@ -32,7 +37,7 @@
 <p class="caption mono" id="cap" aria-live="polite"></p>
 <button class="snd mono" id="snd" type="button" aria-pressed="false">♪ 소리 끔</button>
 <p class="hud mono"><b>click</b> 랜덤 · <b>1–u</b> 종류 · <b>space</b> 피날레 · <b>p</b> 멈춤 · <b>m</b> 소리</p>
-<a class="back mono" href="/">← onepaperhoon</a>
+<p class="foot mono"><span class="brand"><img src="./logo.svg" alt="" />강 위의 불꽃놀이</span><a class="back" href="/">← onepaperhoon</a></p>
 <script>
 (() => {
   "use strict";

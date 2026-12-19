@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 강 위의 불꽃놀이: 국화 한 발과 강물에 비친 금빛 -->
+  <defs>
+    <radialGradient id="g" cx="32" cy="25" r="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff4d6"/><stop offset=".45" stop-color="#ffd98f"/><stop offset="1" stop-color="#e88a3a"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#05070f"/>
+  <g stroke="url(#g)" stroke-width="2.4" stroke-linecap="round"><path d="M32.0 19.0L32.0 8.5"/><path d="M34.8 19.1L37.9 12.8"/><path d="M36.7 21.3L44.9 14.7"/><path d="M38.3 23.6L45.2 22.0"/><path d="M37.8 26.3L48.1 28.7"/><path d="M37.1 29.1L42.6 33.4"/><path d="M34.6 30.4L39.2 39.9"/><path d="M32.0 31.5L32.0 38.5"/><path d="M29.4 30.4L24.8 39.9"/><path d="M26.9 29.1L21.4 33.4"/><path d="M26.2 26.3L15.9 28.7"/><path d="M25.7 23.6L18.8 22.0"/><path d="M27.3 21.3L19.1 14.7"/><path d="M29.2 19.1L26.1 12.8"/></g>
+  <g fill="#ffe7b0"><circle cx="32.0" cy="5.9" r="1.5"/><circle cx="46.9" cy="13.1" r="1.5"/><circle cx="50.6" cy="29.3" r="1.5"/><circle cx="40.3" cy="42.2" r="1.5"/><circle cx="23.7" cy="42.2" r="1.5"/><circle cx="13.4" cy="29.3" r="1.5"/><circle cx="17.1" cy="13.1" r="1.5"/></g>
+  <circle cx="32" cy="25" r="2.8" fill="#fff6e0"/>
+  <path d="M10 50H54" stroke="#33415e" stroke-width="1.6" stroke-linecap="round"/>
+  <g stroke="#e8a24a" stroke-linecap="round"><path d="M26 54.5H38" stroke-width="1.6" opacity=".7"/><path d="M28.5 58H35.5" stroke-width="1.4" opacity=".4"/></g>
+</svg>
